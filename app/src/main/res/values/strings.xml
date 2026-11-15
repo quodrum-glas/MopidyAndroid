@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">MopidyAndroid</string>
+
+    <!-- Widget -->
+    <string name="widget_nothing_playing">Nothing playing</string>
+    <string name="widget_live_label">Mopidy (Live)</string>
+    <string name="widget_lite_label">Mopidy (Lite)</string>
+    <string name="widget_live_description">Live playback controls (keeps a background connection for instant updates).</string>
+    <string name="widget_lite_description">Lightweight playback controls (updates on tap, no background connection).</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_play_pause">Play/Pause</string>
+    <string name="widget_stop">Stop</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_shuffle">Shuffle</string>
+    <string name="widget_repeat">Repeat</string>
+</resources>
