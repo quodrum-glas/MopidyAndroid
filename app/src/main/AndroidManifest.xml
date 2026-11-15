@@ -5,6 +5,14 @@
     <!-- Required to open the WebSocket to the Mopidy server. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!--
+      Android 17 (targetSdk 37+) blocks LAN access by default. The Mopidy server
+      lives on the local network, so we declare this runtime permission (part of
+      the NEARBY_DEVICES group) and request it before connecting. Ignored on
+      older OS, where INTERNET implicitly grants local access.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <application
         android:name=".MopidyApp"
         android:allowBackup="true"

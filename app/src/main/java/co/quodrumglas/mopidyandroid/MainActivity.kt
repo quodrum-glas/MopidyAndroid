@@ -1,11 +1,15 @@
 package co.quodrumglas.mopidyandroid
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -62,8 +66,18 @@ class MainActivity : ComponentActivity() {
      */
     var onVolumeKey: ((isUp: Boolean) -> Boolean)? = null
 
+    /**
+     * Launcher for the local-network runtime permission. Android 17
+     * (targetSdk 37+) blocks LAN access by default; the Mopidy server is on
+     * the LAN, so we request it on launch. The result isn't acted on here -
+     * the existing connect/reconnect flow surfaces a failure if denied.
+     */
+    private val localNetworkPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        maybeRequestLocalNetworkPermission()
         enableEdgeToEdge()
         setContent {
             MopidyAndroidTheme {
@@ -327,6 +341,21 @@ class MainActivity : ComponentActivity() {
     // registered a handler AND that handler consumed the press; otherwise we
     // defer to super, which performs the phone's normal volume change. We key
     // off onKeyDown (repeats fire here too, so holding the key ramps).
+    /**
+     * On Android 17 (API 37+), LAN access is gated behind the
+     * ACCESS_LOCAL_NETWORK runtime permission. Request it once on launch if
+     * not already granted. On older OS this permission doesn't exist and LAN
+     * access is implicit, so we skip it. Referenced by string since the
+     * Manifest constant may be absent from the compile SDK.
+     */
+    private fun maybeRequestLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < 37) return
+        val perm = "android.permission.ACCESS_LOCAL_NETWORK"
+        val granted = ContextCompat.checkSelfPermission(this, perm) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) localNetworkPermissionLauncher.launch(perm)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val isUp = keyCode == KeyEvent.KEYCODE_VOLUME_UP
         val isDown = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
