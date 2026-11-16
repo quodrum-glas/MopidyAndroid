@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -167,7 +167,7 @@ fun SearchResultsContent(
                             }
                         }
                     }
-                    items(uiState.drillItems, key = { it.uri }) { ref ->
+                    itemsIndexed(uiState.drillItems, key = { i, it -> "drill:$i:${it.uri}" }) { _, ref ->
                         if (ref.type == "track") {
                             SearchTrackRow(
                                 name = ref.name,
@@ -210,7 +210,7 @@ fun SearchResultsContent(
             else -> {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     if (uiState.artists.isNotEmpty()) {
-                        items(uiState.artists, key = { "artist:" + (it.uri ?: it.name) }) { a ->
+                        itemsIndexed(uiState.artists, key = { i, it -> "artist:$i:" + (it.uri ?: it.name) }) { _, a ->
                             NavRow(
                                 name = a.name ?: a.uri.orEmpty(),
                                 icon = Icons.Filled.Person,
@@ -221,7 +221,7 @@ fun SearchResultsContent(
                         }
                     }
                     if (uiState.albums.isNotEmpty()) {
-                        items(uiState.albums, key = { "album:" + (it.uri ?: it.name) }) { al ->
+                        itemsIndexed(uiState.albums, key = { i, it -> "album:$i:" + (it.uri ?: it.name) }) { _, al ->
                             NavRow(
                                 name = al.name ?: al.uri.orEmpty(),
                                 icon = Icons.Filled.Album,
@@ -232,7 +232,7 @@ fun SearchResultsContent(
                         }
                     }
                     if (uiState.tracks.isNotEmpty()) {
-                        items(uiState.tracks, key = { it.uri }) { t ->
+                        itemsIndexed(uiState.tracks, key = { i, it -> "track:$i:${it.uri}" }) { _, t ->
                             SearchTrackRow(
                                 name = t.name,
                                 uri = t.uri,

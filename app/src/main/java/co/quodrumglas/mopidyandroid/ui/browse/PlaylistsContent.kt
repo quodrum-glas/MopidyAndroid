@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -161,7 +161,7 @@ fun PlaylistsContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(uiState.playlists, key = { it.uri }) { playlist ->
+                    itemsIndexed(uiState.playlists, key = { i, it -> "$i:${it.uri}" }) { _, playlist ->
                         PlaylistRow(
                             playlist = playlist,
                             controller = listReveal,
@@ -366,7 +366,7 @@ private fun OpenedPlaylist(
                 }
             }
         }
-        items(items, key = { it.uri }) { ref ->
+        itemsIndexed(items, key = { i, it -> "$i:${it.uri}" }) { _, ref ->
             PlaylistTrackRow(
                 ref = ref,
                 details = trackDetails[ref.uri],

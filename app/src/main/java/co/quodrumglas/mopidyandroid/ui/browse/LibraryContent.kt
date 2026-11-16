@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -195,7 +195,11 @@ fun LibraryContent(
                 }
             }
 
-            items(uiState.items, key = { it.uri }) { ref ->
+            // Tidal can return the same uri twice within a browse result
+            // (e.g. a playlist listed under multiple sections), which would
+            // collide as a LazyColumn key and crash on scroll. Prefix the key
+            // with the index to keep it unique.
+            itemsIndexed(uiState.items, key = { i, it -> "$i:${it.uri}" }) { _, ref ->
                 if (ref.type == "track") {
                     LibraryTrackRow(
                         ref = ref,
