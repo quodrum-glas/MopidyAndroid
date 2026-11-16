@@ -75,10 +75,12 @@ fun PlaylistsContent(
     modifier: Modifier = Modifier,
     resetSignal: Int = 0,
     viewModel: PlaylistsViewModel = viewModel(),
+    settingsViewModel: SettingsViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coverArt by viewModel.coverArt.collectAsStateWithLifecycle()
     val trackDetails by viewModel.trackDetails.collectAsStateWithLifecycle()
+    val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
 
     // Re-tapping the active Playlists tab (resetSignal bumps) closes any opened
     // playlist, back to the list. The initial 0 is ignored.
@@ -147,6 +149,7 @@ fun PlaylistsContent(
                     onRemoveFromPlaylist = { pendingRemove = it },
                     onAddToPlaylist = { addToPlaylistFor = it },
                     onShowInfo = { infoTrack = it },
+                    trackVertical = density.trackVertical,
                 )
             }
             uiState.playlists.isEmpty() -> {
@@ -162,7 +165,7 @@ fun PlaylistsContent(
                 val listReveal = rememberRevealController()
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     itemsIndexed(uiState.playlists, key = { i, it -> "$i:${it.uri}" }) { _, playlist ->
                         PlaylistRow(
@@ -172,6 +175,7 @@ fun PlaylistsContent(
                             onAdd = { viewModel.addToQueue(playlist) },
                             onReplace = { viewModel.replaceQueue(playlist) },
                             onDelete = { pendingDelete = playlist },
+                            vertical = density.navVertical,
                         )
                     }
                 }
@@ -258,6 +262,7 @@ private fun PlaylistRow(
     onAdd: () -> Unit,
     onReplace: () -> Unit,
     onDelete: () -> Unit,
+    vertical: Int = 10,
     modifier: Modifier = Modifier,
 ) {
     RevealRow(
@@ -295,7 +300,7 @@ private fun PlaylistRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = vertical.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -330,6 +335,7 @@ private fun OpenedPlaylist(
     onRemoveFromPlaylist: (Ref) -> Unit,
     onAddToPlaylist: (Ref) -> Unit,
     onShowInfo: (Track) -> Unit,
+    trackVertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     val revealController = rememberRevealController()
@@ -412,6 +418,7 @@ private fun OpenedPlaylist(
                 onRemoveFromPlaylist = { onRemoveFromPlaylist(ref) },
                 onAddToPlaylist = { onAddToPlaylist(ref) },
                 onInfo = { trackDetails[ref.uri]?.let(onShowInfo) },
+                vertical = trackVertical,
             )
         }
     }
@@ -441,6 +448,7 @@ private fun PlaylistTrackRow(
     onRemoveFromPlaylist: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onInfo: () -> Unit,
+    vertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     RevealRow(
@@ -486,7 +494,7 @@ private fun PlaylistTrackRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = vertical.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(

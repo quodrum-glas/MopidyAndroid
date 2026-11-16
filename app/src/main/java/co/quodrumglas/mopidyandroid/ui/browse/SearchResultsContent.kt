@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import co.quodrumglas.mopidyandroid.data.model.Track
+import androidx.lifecycle.viewmodel.compose.viewModel
 import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
 import co.quodrumglas.mopidyandroid.ui.components.RevealAction
 import co.quodrumglas.mopidyandroid.ui.components.RevealController
@@ -71,12 +72,14 @@ import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
 @Composable
 fun SearchResultsContent(
     viewModel: SearchViewModel,
+    settingsViewModel: SettingsViewModel = viewModel(),
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coverArt by viewModel.coverArt.collectAsStateWithLifecycle()
     val trackDetails by viewModel.trackDetails.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
 
     val revealController = rememberRevealController()
     var addToPlaylistFor by remember { mutableStateOf<Pair<String, String?>?>(null) }
@@ -182,12 +185,14 @@ fun SearchResultsContent(
                                 onPlayNext = { viewModel.playNext(ref.uri, ref.name) },
                                 onAddToPlaylist = { addToPlaylistFor = ref.uri to ref.name },
                                 onInfo = { (trackDetails[ref.uri])?.let { infoTrack = it } },
+                                vertical = density.trackVertical,
                             )
                         } else {
                             NavRow(
                                 name = ref.name ?: ref.uri,
                                 icon = iconFor(ref.type),
                                 onClick = { viewModel.drillInto(ref.uri, ref.name ?: "…") },
+                                vertical = density.navVertical,
                             )
                         }
                     }
@@ -219,6 +224,7 @@ fun SearchResultsContent(
                                 onClick = {
                                     a.uri?.let { viewModel.drillInto(it, a.name ?: "Artist") }
                                 },
+                                vertical = density.navVertical,
                             )
                         }
                     }
@@ -230,6 +236,7 @@ fun SearchResultsContent(
                                 onClick = {
                                     al.uri?.let { viewModel.drillInto(it, al.name ?: "Album") }
                                 },
+                                vertical = density.navVertical,
                             )
                         }
                     }
@@ -246,6 +253,7 @@ fun SearchResultsContent(
                                 onPlayNext = { viewModel.playNext(t.uri, t.name) },
                                 onAddToPlaylist = { addToPlaylistFor = t.uri to t.name },
                                 onInfo = { (trackDetails[t.uri] ?: t).let { infoTrack = it } },
+                                vertical = density.trackVertical,
                             )
                         }
                     }
@@ -287,13 +295,14 @@ private fun NavRow(
     name: String,
     icon: ImageVector,
     onClick: () -> Unit,
+    vertical: Int = 10,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = vertical.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -324,6 +333,7 @@ private fun SearchTrackRow(
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onInfo: () -> Unit,
+    vertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     RevealRow(
@@ -362,7 +372,7 @@ private fun SearchTrackRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = vertical.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(

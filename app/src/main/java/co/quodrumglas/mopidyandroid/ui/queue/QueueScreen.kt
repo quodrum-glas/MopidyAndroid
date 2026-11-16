@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import co.quodrumglas.mopidyandroid.data.model.TlTrack
+import co.quodrumglas.mopidyandroid.ui.browse.SettingsViewModel
 import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
 import co.quodrumglas.mopidyandroid.ui.components.RevealAction
 import co.quodrumglas.mopidyandroid.ui.components.RevealController
@@ -81,9 +81,11 @@ fun QueueScreen(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     viewModel: QueueViewModel = viewModel(),
+    settingsViewModel: SettingsViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coverArt by viewModel.coverArt.collectAsStateWithLifecycle()
+    val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -138,8 +140,7 @@ fun QueueScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
+            .fillMaxSize(),
     ) {
         Row(
             modifier = Modifier
@@ -217,7 +218,6 @@ fun QueueScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     itemsIndexed(uiState.tracks, key = { _, it -> it.tlid }) { _, tlTrack ->
                         QueueRow(
@@ -255,6 +255,7 @@ fun QueueScreen(
                             onRemove = { viewModel.removeTrack(tlTrack.tlid) },
                             onAddToPlaylist = { addToPlaylistFor = tlTrack },
                             onInfo = { infoTrack = tlTrack },
+                            vertical = density.trackVertical,
                         )
                     }
                 }
@@ -355,6 +356,7 @@ private fun QueueRow(
     onRemove: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onInfo: () -> Unit,
+    vertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     // While this row is being dragged, lift it visually (offset + raise above
@@ -405,6 +407,7 @@ private fun QueueRow(
             isCurrent = isCurrent,
             coverArtUrl = coverArtUrl,
             onInfo = onInfo,
+            vertical = vertical,
         )
     }
 }
@@ -416,6 +419,7 @@ private fun QueueRowContent(
     isCurrent: Boolean,
     coverArtUrl: String?,
     onInfo: () -> Unit,
+    vertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     val track = tlTrack.track
@@ -435,7 +439,7 @@ private fun QueueRowContent(
         modifier = modifier
             .fillMaxWidth()
             .background(background)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = vertical.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Leading cover-art thumbnail ("picon"), like Now Playing. Shows the

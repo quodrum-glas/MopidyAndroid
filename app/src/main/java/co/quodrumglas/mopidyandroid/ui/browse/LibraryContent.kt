@@ -76,11 +76,13 @@ fun LibraryContent(
     modifier: Modifier = Modifier,
     resetSignal: Int = 0,
     viewModel: LibraryViewModel = viewModel(),
+    settingsViewModel: SettingsViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coverArt by viewModel.coverArt.collectAsStateWithLifecycle()
     val trackDetails by viewModel.trackDetails.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
 
     val revealController = rememberRevealController()
     var addToPlaylistFor by remember { mutableStateOf<Ref?>(null) }
@@ -213,9 +215,10 @@ fun LibraryContent(
                         onPlayNext = { viewModel.playNext(ref) },
                         onAddToPlaylist = { addToPlaylistFor = ref },
                         onInfo = { trackDetails[ref.uri]?.let { infoTrack = it } },
+                        vertical = density.trackVertical,
                     )
                 } else {
-                    LibraryDirRow(ref = ref, onOpen = { viewModel.enter(ref) })
+                    LibraryDirRow(ref = ref, onOpen = { viewModel.enter(ref) }, vertical = density.navVertical)
                 }
             }
         }
@@ -248,6 +251,7 @@ fun LibraryContent(
 private fun LibraryDirRow(
     ref: Ref,
     onOpen: () -> Unit,
+    vertical: Int = 10,
     modifier: Modifier = Modifier,
 ) {
     val icon: ImageVector = when (ref.type) {
@@ -260,7 +264,7 @@ private fun LibraryDirRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = vertical.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -294,6 +298,7 @@ private fun LibraryTrackRow(
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onInfo: () -> Unit,
+    vertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
     RevealRow(
@@ -332,7 +337,7 @@ private fun LibraryTrackRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = vertical.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(

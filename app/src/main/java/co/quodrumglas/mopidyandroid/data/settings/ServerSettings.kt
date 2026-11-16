@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -65,6 +66,21 @@ data class Server(
     }
 }
 
+/**
+ * How tightly list rows are packed, user-selectable in Settings. Each level
+ * sets the vertical padding (dp) for track-style rows and for nav/root rows;
+ * [MEDIUM] is the default (track 6 / nav 10) and every step changes both by
+ * 2.dp. Horizontal padding and inter-row spacing are unaffected.
+ */
+enum class ListDensity(val label: String, val trackVertical: Int, val navVertical: Int) {
+    XS("XS", 2, 6),
+    S("S", 4, 8),
+    MEDIUM("M", 6, 10),
+    L("L", 8, 12),
+    XL("XL", 10, 14),
+    XXL("XXL", 12, 16),
+}
+
 /** Single DataStore instance for the whole app, scoped to the Context. */
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "server_settings")
 
@@ -85,6 +101,7 @@ class ServerSettingsRepository(private val context: Context) {
         val SERVERS_JSON = stringPreferencesKey("servers_json")
         val ACTIVE_ID = stringPreferencesKey("active_id")
         val REQUEST_TIMEOUT_MS = longPreferencesKey("request_timeout_ms")
+        val LIST_DENSITY = intPreferencesKey("list_density")
     }
 
     /** The saved servers, re-emitted on every change. */
@@ -117,6 +134,17 @@ class ServerSettingsRepository(private val context: Context) {
     /** Set the per-call request timeout (ms). */
     suspend fun setRequestTimeoutMs(value: Long) {
         context.dataStore.edit { prefs -> prefs[Keys.REQUEST_TIMEOUT_MS] = value }
+    }
+
+    /** How tightly list rows are packed. Defaults to [ListDensity.MEDIUM]. */
+    val listDensity: Flow<ListDensity> = context.dataStore.data.map { prefs ->
+        val ordinal = prefs[Keys.LIST_DENSITY] ?: ListDensity.MEDIUM.ordinal
+        ListDensity.entries.getOrElse(ordinal) { ListDensity.MEDIUM }
+    }
+
+    /** Set the list density. */
+    suspend fun setListDensity(density: ListDensity) {
+        context.dataStore.edit { prefs -> prefs[Keys.LIST_DENSITY] = density.ordinal }
     }
 
     /**

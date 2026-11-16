@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FormatLineSpacing
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import co.quodrumglas.mopidyandroid.data.model.PlaybackState
+import co.quodrumglas.mopidyandroid.data.settings.ListDensity
 import co.quodrumglas.mopidyandroid.ui.nowplaying.NowPlayingViewModel
 
 /**
@@ -332,6 +333,8 @@ private fun SettingsView(
 ) {
     val timeoutMs by settingsViewModel.requestTimeoutMs.collectAsStateWithLifecycle()
     var timeoutMenuOpen by remember { mutableStateOf(false) }
+    val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
+    var densityMenuOpen by remember { mutableStateOf(false) }
 
     Column(modifier = modifier) {
         Row(
@@ -400,6 +403,58 @@ private fun SettingsView(
                             onClick = {
                                 settingsViewModel.setRequestTimeoutMs(option)
                                 timeoutMenuOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // List density row with a dropdown of XS..XXL.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { densityMenuOpen = true }
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.FormatLineSpacing,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = "List density",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                Text(
+                    text = density.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DropdownMenu(
+                    expanded = densityMenuOpen,
+                    onDismissRequest = { densityMenuOpen = false },
+                ) {
+                    ListDensity.entries.forEach { option ->
+                        val selected = option == density
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = option.label,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            },
+                            onClick = {
+                                settingsViewModel.setListDensity(option)
+                                densityMenuOpen = false
                             },
                         )
                     }
