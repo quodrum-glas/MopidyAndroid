@@ -128,12 +128,20 @@ class MainActivity : ComponentActivity() {
                         // While auto-reconnecting after a drop, keep showing the
                         // connected UI (it'll resync on reconnect) instead of
                         // bouncing to the server list. Leave the service running
-                        // so the card persists across the brief drop.
-                        is ConnectionState.Reconnecting -> Unit
-                        else -> {
+                        // so the card persists across the drop. The client no
+                        // longer emits a transient Error before reconnecting, so
+                        // a blip never reaches the terminal branch below.
+                        is ConnectionState.Reconnecting,
+                        is ConnectionState.Connecting,
+                        -> Unit
+                        // Terminal: a clean Disconnected, or an Error after the
+                        // client gave up reconnecting. Fall back to the server
+                        // list and tear down the media card.
+                        is ConnectionState.Disconnected,
+                        is ConnectionState.Error,
+                        -> {
                             showNowPlaying = false
                             showServers = false
-                            // No live connection -> tear down the media card.
                             PlaybackService.stop(this@MainActivity)
                         }
                     }

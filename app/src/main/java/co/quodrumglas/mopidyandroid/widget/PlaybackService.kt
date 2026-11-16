@@ -13,12 +13,14 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
+import androidx.media.VolumeProviderCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.session.MediaButtonReceiver
 import co.quodrumglas.mopidyandroid.MainActivity
 import co.quodrumglas.mopidyandroid.MopidyApp
 import co.quodrumglas.mopidyandroid.R
 import co.quodrumglas.mopidyandroid.data.ConnectionState
+import co.quodrumglas.mopidyandroid.data.model.PlaybackEvent
 import co.quodrumglas.mopidyandroid.data.model.PlaybackState
 import coil3.ImageLoader
 import coil3.request.ImageRequest
@@ -60,6 +62,96 @@ class PlaybackService : LifecycleService() {
     private var loadedCoverUrl: String? = null
     private var coverBitmap: Bitmap? = null
     private var coverJob: Job? = null
+
+    /**
+     * URI of the track in the current snapshot. Lets us react to the shared
+     * [co.quodrumglas.mopidyandroid.data.CoverArtCache] resolving this track's
+     * art AFTER the snapshot was built (e.g. on a fresh connect while a song is
+     * already playing: the first snapshot has no cached art yet, so we'd show
+     * none until the next track change). When the cache fills in this uri, we
+     * re-emit the snapshot with the resolved cover.
+     */
+    private var currentTrackUri: String? = null
+
+    /**
+     * Tells the OS media card that playback is *remote* (Mopidy on the server),
+     * not the phone speaker. This flips the card's volume slider from the
+     * phone's stream volume to our handler, which forwards to the server mixer.
+     * Volume is a percentage [0, 100], so [VolumeProviderCompat.getMaxVolume]
+     * is 100 and the current value mirrors the server. Server-pushed
+     * `volume_changed` events keep [VolumeProviderCompat.setCurrentVolume] in
+     * sync (see [observeState]).
+     */
+    private val volumeProvider = object : VolumeProviderCompat(
+        VOLUME_CONTROL_ABSOLUTE,
+        /* maxVolume = */ 100,
+        /* currentVolume = */ 0,
+    ) {
+        override fun onSetVolumeTo(volume: Int) {
+            // Optimistically reflect the user's choice; the server's
+            // `volume_changed` event will confirm (or correct) it.
+            setCurrentVolume(volume.coerceIn(0, 100))
+            lifecycleScope.launch {
+                runCatching { repository.setVolume(volume) }
+            }
+        }
+
+        override fun onAdjustVolume(direction: Int) {
+            val next = (currentVolume + (direction * VOLUME_STEP)).coerceIn(0, 100)
+            setCurrentVolume(next)
+            lifecycleScope.launch {
+                runCatching { repository.setVolume(next) }
+            }
+        }
+    }
+
+    /**
+     * Remote volume provider for servers with *no* mixer (e.g. a bit-perfect
+     * stream to an external DAC, where volume lives downstream and must not be
+     * touched here). Still marks playback as remote — the output is never the
+     * phone — but uses [VolumeProviderCompat.VOLUME_CONTROL_FIXED] so the card
+     * shows the volume as non-adjustable. Set/adjust are intentionally no-ops.
+     */
+    private val fixedVolumeProvider = object : VolumeProviderCompat(
+        VOLUME_CONTROL_FIXED,
+        /* maxVolume = */ 100,
+        /* currentVolume = */ 100,
+    ) {
+        // No-ops: there is no mixer to drive, and the output isn't local.
+        override fun onSetVolumeTo(volume: Int) = Unit
+        override fun onAdjustVolume(direction: Int) = Unit
+    }
+
+    /**
+     * Which remote provider the session is currently routed to, so
+     * [applyVolumeRouting] only re-routes on an actual change (re-routing on
+     * every event is wasteful and can flicker the card). Null means not yet
+     * routed.
+     */
+    private var routedProvider: VolumeProviderCompat? = null
+
+    /**
+     * Route the card's volume control based on the server mixer. Playback is
+     * *always* remote here — the phone is never the output:
+     *  - mixer present ([volume] non-null): route to the absolute
+     *    [volumeProvider] so the card shows a working server-volume slider.
+     *  - no mixer ([volume] null): route to the fixed [fixedVolumeProvider] so
+     *    the card shows remote-but-non-adjustable volume (correct for a
+     *    bit-perfect → DAC path, where volume lives downstream).
+     * We never call setPlaybackToLocal: this app is a remote control surface.
+     */
+    private fun applyVolumeRouting(volume: Int?) {
+        val target = if (volume != null) {
+            volumeProvider.currentVolume = volume.coerceIn(0, 100)
+            volumeProvider
+        } else {
+            fixedVolumeProvider
+        }
+        if (routedProvider !== target) {
+            session.setPlaybackToRemote(target)
+            routedProvider = target
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -127,14 +219,69 @@ class PlaybackService : LifecycleService() {
         repository.connectionState
             .onEach { refreshSnapshot() }
             .launchIn(lifecycleScope)
+        // Volume routing: tell the card whether to show a server-volume slider
+        // (mixer present) or fall back to the phone's stream (no mixer). A
+        // server-pushed `volume_changed` carries the new value directly; on
+        // (re)connect we pull once to decide the initial routing. getVolume()
+        // returns null when the server has no mixer.
+        repository.playbackEvents
+            .onEach { event ->
+                if (event is PlaybackEvent.VolumeChanged) {
+                    applyVolumeRouting(event.volume)
+                }
+            }
+            .launchIn(lifecycleScope)
+        repository.connectionState
+            .onEach { state ->
+                if (state is ConnectionState.Connected) {
+                    val volume = runCatching { repository.getVolume() }.getOrNull()
+                    applyVolumeRouting(volume)
+                }
+            }
+            .launchIn(lifecycleScope)
+        // Cover art resolves asynchronously (a batched get_images call). On a
+        // fresh connect while a song is already playing, the first snapshot is
+        // built before the art is cached, so it has no cover. When the cache
+        // fills in the current track's art, patch it into the live snapshot
+        // instead of waiting for the next track-change event.
+        app.coverArtCache.images
+            .onEach { images ->
+                val uri = currentTrackUri ?: return@onEach
+                val resolved = images[uri] ?: return@onEach
+                val current = PlaybackSnapshotStore.current
+                if (current.coverUrl != resolved) {
+                    updateAll(current.copy(coverUrl = resolved))
+                }
+            }
+            .launchIn(lifecycleScope)
         // Initial pull.
         lifecycleScope.launch { refreshSnapshot() }
     }
 
     private suspend fun refreshSnapshot() {
-        val connected = repository.connectionState.value is ConnectionState.Connected
-        if (!connected) {
-            updateAll(PlaybackSnapshot(state = PlaybackSnapshot.STATE_DISCONNECTED))
+        val connState = repository.connectionState.value
+        if (connState !is ConnectionState.Connected) {
+            // While the client is auto-reconnecting after a drop (or still
+            // establishing the first connection), show a distinct
+            // "Reconnecting" state rather than the idle "Nothing playing" —
+            // the latter is reserved for a live connection that's simply
+            // stopped. MainActivity tears the service down on a terminal
+            // Disconnected/Error, so any non-connected state the service sees
+            // here is a transient reconnect/connect in progress.
+            val transient = connState is ConnectionState.Reconnecting ||
+                connState is ConnectionState.Connecting
+            // No live track while disconnected/reconnecting; forget the uri so
+            // a late cache emission can't patch art onto this transient state.
+            currentTrackUri = null
+            updateAll(
+                PlaybackSnapshot(
+                    state = if (transient) {
+                        PlaybackSnapshot.STATE_RECONNECTING
+                    } else {
+                        PlaybackSnapshot.STATE_DISCONNECTED
+                    },
+                ),
+            )
             return
         }
         val state = runCatching { repository.getPlaybackState() }.getOrNull()
@@ -160,7 +307,9 @@ class PlaybackService : LifecycleService() {
             positionMs = position,
             durationMs = track?.length,
         )
-        // Ask the shared cache to resolve art if we don't have it yet.
+        // Ask the shared cache to resolve art if we don't have it yet. Remember
+        // the uri so the images collector can patch the cover in once it lands.
+        currentTrackUri = track?.uri
         track?.uri?.let { app.coverArtCache.requestFor(listOf(it)) }
         updateAll(snapshot)
     }
@@ -276,7 +425,14 @@ class PlaybackService : LifecycleService() {
                 PlaybackStateCompat.CustomAction.Builder(
                     WidgetAction.TOGGLE_RANDOM,
                     if (snapshot.random) "Shuffle on" else "Shuffle",
-                    R.drawable.ic_widget_shuffle,
+                    // Dim the icon when shuffle is off so the control reads as
+                    // inactive (the OS tints custom-action icons, so the dimmed
+                    // variant bakes a reduced alpha into the vector).
+                    if (snapshot.random) {
+                        R.drawable.ic_widget_shuffle
+                    } else {
+                        R.drawable.ic_widget_shuffle_off
+                    },
                 ).build(),
             )
             .addCustomAction(
@@ -289,7 +445,9 @@ class PlaybackService : LifecycleService() {
                     },
                     when (snapshot.repeatMode) {
                         "one" -> R.drawable.ic_widget_repeat_one
-                        else -> R.drawable.ic_widget_repeat
+                        "all" -> R.drawable.ic_widget_repeat
+                        // Dimmed when repeat is off (see shuffle note above).
+                        else -> R.drawable.ic_widget_repeat_off
                     },
                 ).build(),
             )
@@ -316,9 +474,14 @@ class PlaybackService : LifecycleService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val fallbackTitle = if (snapshot.isReconnecting) {
+            getString(R.string.widget_reconnecting)
+        } else {
+            getString(R.string.widget_nothing_playing)
+        }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mopidy)
-            .setContentTitle(snapshot.title ?: getString(R.string.widget_nothing_playing))
+            .setContentTitle(snapshot.title ?: fallbackTitle)
             .setContentText(snapshot.artist.orEmpty())
             .setContentIntent(contentIntent)
             .setOnlyAlertOnce(true)
@@ -372,6 +535,9 @@ class PlaybackService : LifecycleService() {
     companion object {
         private const val CHANNEL_ID = "mopidy_playback"
         private const val NOTIFICATION_ID = 1001
+
+        /** Percentage step applied per volume-key / adjust tick on the card. */
+        private const val VOLUME_STEP = 5
 
         fun start(context: Context) {
             val intent = Intent(context, PlaybackService::class.java)

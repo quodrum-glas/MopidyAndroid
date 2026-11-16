@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * refresh all write the latest state here; widget rendering reads it.
  */
 data class PlaybackSnapshot(
-    /** One of STOPPED / PAUSED / PLAYING / DISCONNECTED (see [Companion]). */
+    /** One of STOPPED / PAUSED / PLAYING / RECONNECTING / DISCONNECTED (see [Companion]). */
     val state: String = STATE_DISCONNECTED,
     val title: String? = null,
     val artist: String? = null,
@@ -32,10 +32,12 @@ data class PlaybackSnapshot(
     val durationMs: Long? = null,
 ) {
     val isPlaying: Boolean get() = state == STATE_PLAYING
-    val isConnected: Boolean get() = state != STATE_DISCONNECTED
+    val isConnected: Boolean get() = state != STATE_DISCONNECTED && state != STATE_RECONNECTING
+    val isReconnecting: Boolean get() = state == STATE_RECONNECTING
 
     companion object {
         const val STATE_DISCONNECTED = "disconnected"
+        const val STATE_RECONNECTING = "reconnecting"
         const val STATE_STOPPED = "stopped"
         const val STATE_PAUSED = "paused"
         const val STATE_PLAYING = "playing"

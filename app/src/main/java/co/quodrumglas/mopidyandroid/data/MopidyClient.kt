@@ -102,6 +102,18 @@ class MopidyClient(
     @Volatile
     private var userClosed = false
 
+    /**
+     * True once the reconnect loop has exhausted [MAX_RECONNECT_ATTEMPTS] and
+     * emitted a terminal [ConnectionState.Error]. Like [userClosed], this
+     * suppresses auto-reconnect: without it, the last failed socket's
+     * onFailure/onClosed callback would fire *after* the loop ended and start a
+     * fresh loop, clobbering the terminal Error with Reconnecting. That left
+     * the app on Now Playing with the media card already gone. Reset in
+     * [connect].
+     */
+    @Volatile
+    private var gaveUp = false
+
     /** The running reconnect loop, if any. */
     private var reconnectJob: Job? = null
 
@@ -133,6 +145,7 @@ class MopidyClient(
      */
     fun connect(wsUrl: String) {
         userClosed = false
+        gaveUp = false
         reconnectJob?.cancel()
         reconnectJob = null
         this.wsUrl = wsUrl
@@ -166,16 +179,20 @@ class MopidyClient(
 
     /**
      * Schedule automatic reconnection after an unexpected drop. Runs a single
-     * loop that retries with exponential backoff (capped) until it reconnects
-     * or is cancelled by [disconnect]/[connect]. While retrying, the state is
-     * [ConnectionState.Reconnecting].
+     * loop that retries with exponential backoff (capped) until it reconnects,
+     * is cancelled by [disconnect]/[connect], or exhausts
+     * [MAX_RECONNECT_ATTEMPTS] and gives up. While retrying, the state is
+     * [ConnectionState.Reconnecting]; on give-up it becomes a terminal
+     * [ConnectionState.Error] so connected-only surfaces (e.g. the OS media
+     * card) can tear down.
      */
     private fun scheduleReconnect() {
         val url = wsUrl ?: return
-        if (userClosed) return
+        if (userClosed || gaveUp) return
         if (reconnectJob?.isActive == true) return
         reconnectJob = scope.launch {
             var delayMs = RECONNECT_MIN_MS
+            var attempts = 0
             while (isActive && !userClosed) {
                 _connectionState.value = ConnectionState.Reconnecting
                 delay(delayMs)
@@ -188,6 +205,21 @@ class MopidyClient(
                 // Wait a beat for onOpen/onFailure to land, then check.
                 delay(RECONNECT_MIN_MS)
                 if (_connectionState.value is ConnectionState.Connected) return@launch
+                attempts++
+                if (attempts >= MAX_RECONNECT_ATTEMPTS) {
+                    // Gave up: emit a terminal Error (the server is treated as
+                    // unreachable) so the UI falls back to the server list and
+                    // the media card is torn down. Set gaveUp FIRST so the
+                    // just-failed socket's onFailure/onClosed callback (which
+                    // fires on OkHttp's thread right after this) can't call
+                    // scheduleReconnect again and clobber this Error with a
+                    // fresh Reconnecting.
+                    gaveUp = true
+                    teardownSocket()
+                    _connectionState.value =
+                        ConnectionState.Error("Could not reconnect to the server")
+                    return@launch
+                }
                 delayMs = (delayMs * 2).coerceAtMost(RECONNECT_MAX_MS)
             }
         }
@@ -255,10 +287,13 @@ class MopidyClient(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             failAllPending(t)
             if (userClosed) {
+                // User-initiated teardown that failed: terminal Error.
                 _connectionState.value = ConnectionState.Error(t.message ?: "Connection failed")
             } else {
-                // Unexpected drop: surface Error briefly, then auto-reconnect.
-                _connectionState.value = ConnectionState.Error(t.message ?: "Connection failed")
+                // Unexpected drop: go straight to Reconnecting (no transient
+                // Error) so observers can keep connected-only surfaces (e.g.
+                // the OS media card) alive across a blip. A terminal Error is
+                // only emitted if the reconnect loop later gives up.
                 scheduleReconnect()
             }
         }
@@ -350,6 +385,15 @@ class MopidyClient(
         /** Reconnect backoff bounds. */
         private const val RECONNECT_MIN_MS = 1_000L
         private const val RECONNECT_MAX_MS = 30_000L
+
+        /**
+         * How many failed reconnect attempts before giving up and emitting a
+         * terminal [ConnectionState.Error]. With the backoff above this is
+         * roughly 1+2+4+8+16+30 ≈ 60s of trying — long enough to ride out a
+         * Wi-Fi handoff or brief server blip, short enough to fall back
+         * promptly when the server is genuinely gone.
+         */
+        private const val MAX_RECONNECT_ATTEMPTS = 6
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             // Keepalive pings detect a half-open socket (sleep/NAT timeout)
