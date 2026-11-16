@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -172,14 +173,8 @@ class PlaybackService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         // Media-button intents routed through the session.
         MediaButtonReceiver.handleIntent(session, intent)
-        // Widget transport actions arrive here too.
-        intent?.action?.let { action ->
-            if (action in WidgetAction.COMMANDS) {
-                lifecycleScope.launch {
-                    runCatching { WidgetCommandExecutor.execute(action, repository) }
-                }
-            }
-        }
+        // Widget transport actions (and Close / Reconnect) arrive here too.
+        intent?.action?.let { handleAction(it) }
         return START_STICKY
     }
 
@@ -392,7 +387,36 @@ class PlaybackService : LifecycleService() {
         // transport controls from the PlaybackState actions, plus any custom
         // actions we add. The custom-action id IS the WidgetAction string.
         override fun onCustomAction(action: String?, extras: android.os.Bundle?) {
-            action?.let { cmd(it) }
+            action?.let { handleAction(it) }
+        }
+    }
+
+    /**
+     * Route an incoming action from either an intent ([onStartCommand]) or a
+     * MediaSession custom action ([sessionCallback]). Close tears the service
+     * down; Reconnect re-dials the active server; transport commands go to the
+     * repository.
+     */
+    private fun handleAction(action: String) {
+        when {
+            action == WidgetAction.CLOSE -> {
+                app.mopidyClient.disconnect()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            action == WidgetAction.RECONNECT -> {
+                lifecycleScope.launch {
+                    val server = app.settingsRepository.activeServer.first()
+                    if (server != null) {
+                        app.mopidyClient.connect(server.toWebSocketUrl())
+                    }
+                }
+            }
+            action in WidgetAction.COMMANDS -> {
+                lifecycleScope.launch {
+                    runCatching { WidgetCommandExecutor.execute(action, repository) }
+                }
+            }
         }
     }
 
@@ -403,6 +427,44 @@ class PlaybackService : LifecycleService() {
     }
 
     private fun updateSession(snapshot: PlaybackSnapshot) {
+        // Terminal disconnect: clear metadata and publish an inert state with no
+        // actions, so the system card draws no transport/seek - only our
+        // Close / Reconnect notification actions remain.
+        if (snapshot.state == PlaybackSnapshot.STATE_DISCONNECTED) {
+            session.setMetadata(
+                MediaMetadataCompat.Builder()
+                    .putString(
+                        MediaMetadataCompat.METADATA_KEY_TITLE,
+                        getString(R.string.widget_disconnected),
+                    )
+                    .build(),
+            )
+            session.setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    // No transport actions (so the system draws no play/next/
+                    // seek), but expose Close + Reconnect as custom actions so
+                    // the OS media card renders them. Use STATE_PAUSED (not
+                    // STATE_NONE) so the card stays visible and shows the
+                    // custom-action row.
+                    .setState(PlaybackStateCompat.STATE_PAUSED, 0L, 0f)
+                    .addCustomAction(
+                        PlaybackStateCompat.CustomAction.Builder(
+                            WidgetAction.RECONNECT,
+                            "Reconnect",
+                            R.drawable.ic_widget_reconnect,
+                        ).build(),
+                    )
+                    .addCustomAction(
+                        PlaybackStateCompat.CustomAction.Builder(
+                            WidgetAction.CLOSE,
+                            "Close",
+                            R.drawable.ic_widget_close,
+                        ).build(),
+                    )
+                    .build(),
+            )
+            return
+        }
         val metadata = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, snapshot.title.orEmpty())
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, snapshot.artist.orEmpty())
@@ -499,6 +561,35 @@ class PlaybackService : LifecycleService() {
         } else {
             getString(R.string.widget_nothing_playing)
         }
+
+        // Terminal disconnect (the client gave up reconnecting): replace the
+        // transport controls with a Close / Reconnect pair so the card stays
+        // useful instead of reading a false "nothing playing".
+        if (snapshot.state == PlaybackSnapshot.STATE_DISCONNECTED) {
+            return NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_mopidy)
+                .setContentTitle(getString(R.string.widget_disconnected))
+                .setContentText(null)
+                .setContentIntent(contentIntent)
+                .setOnlyAlertOnce(true)
+                .setOngoing(false)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .addAction(mediaAction(R.drawable.ic_widget_close, "Close", WidgetAction.CLOSE))
+                .addAction(
+                    mediaAction(
+                        R.drawable.ic_widget_reconnect,
+                        "Reconnect",
+                        WidgetAction.RECONNECT,
+                    ),
+                )
+                .setStyle(
+                    MediaStyle()
+                        .setMediaSession(session.sessionToken)
+                        .setShowActionsInCompactView(0, 1),
+                )
+                .build()
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mopidy)
             .setContentTitle(snapshot.title ?: fallbackTitle)

@@ -134,15 +134,20 @@ class MainActivity : ComponentActivity() {
                         is ConnectionState.Reconnecting,
                         is ConnectionState.Connecting,
                         -> Unit
-                        // Terminal: a clean Disconnected, or an Error after the
-                        // client gave up reconnecting. Fall back to the server
-                        // list and tear down the media card.
-                        is ConnectionState.Disconnected,
-                        is ConnectionState.Error,
-                        -> {
+                        // Terminal: fall back to the server list. On a clean
+                        // Disconnected (user left/stopped) tear the media card
+                        // down. On Error (the client gave up reconnecting) keep
+                        // the service running so it can show the disconnected
+                        // card with Close / Reconnect - the user dismisses it
+                        // via that card's Close action, not from here.
+                        is ConnectionState.Disconnected -> {
                             showNowPlaying = false
                             showServers = false
                             PlaybackService.stop(this@MainActivity)
+                        }
+                        is ConnectionState.Error -> {
+                            showNowPlaying = false
+                            showServers = false
                         }
                     }
                 }

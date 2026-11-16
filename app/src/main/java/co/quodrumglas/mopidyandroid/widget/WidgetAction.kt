@@ -18,6 +18,12 @@ object WidgetAction {
     /** Re-read state from the server and re-render the widget. */
     const val REFRESH = PREFIX + "REFRESH"
 
+    /** Dismiss the disconnected OS media card and stop the service. */
+    const val CLOSE = PREFIX + "CLOSE"
+
+    /** Reconnect to the active server from the disconnected OS media card. */
+    const val RECONNECT = PREFIX + "RECONNECT"
+
     /** All the transport commands (excludes REFRESH), for validation. */
     val COMMANDS = setOf(
         PREVIOUS, PLAY_PAUSE, STOP, NEXT, TOGGLE_RANDOM, CYCLE_REPEAT,

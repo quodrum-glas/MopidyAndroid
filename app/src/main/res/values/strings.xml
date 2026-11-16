@@ -4,6 +4,7 @@
     <!-- Widget -->
     <string name="widget_nothing_playing">Nothing playing</string>
     <string name="widget_reconnecting">Reconnecting\u2026</string>
+    <string name="widget_disconnected">Disconnected</string>
     <string name="widget_live_label">Mopidy (Live)</string>
     <string name="widget_lite_label">Mopidy (Lite)</string>
     <string name="widget_live_description">Live playback controls (keeps a background connection for instant updates).</string>
