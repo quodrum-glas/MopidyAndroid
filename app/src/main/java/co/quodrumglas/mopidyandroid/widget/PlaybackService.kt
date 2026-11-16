@@ -293,14 +293,34 @@ class PlaybackService : LifecycleService() {
         val position = runCatching { repository.getTimePosition() }.getOrDefault(0L)
         val coverUrl = track?.uri?.let { app.coverArtCache.images.value[it] }
 
+        // A stream (no track length) carries its "now playing" text in the ICY
+        // stream title, not the track's name/artists (which are blank or just
+        // the station). Without this the OS card has no description and reads
+        // as "nothing playing". StreamTitleChanged events re-run this refresh,
+        // so the title stays current. For a stream we surface the ICY title as
+        // the primary line and the station name as the secondary, mirroring the
+        // in-app Now Playing screen: the station label (track.name) if present,
+        // otherwise the stream URI/address (track.name is often blank on radio).
+        val isStream = track != null && track.length == null
+        val streamTitle = if (isStream) {
+            runCatching { repository.getStreamTitle() }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val stationLabel = track?.name?.takeIf { it.isNotBlank() } ?: track?.uri
+
         val snapshot = PlaybackSnapshot(
             state = when (state) {
                 PlaybackState.PLAYING -> PlaybackSnapshot.STATE_PLAYING
                 PlaybackState.PAUSED -> PlaybackSnapshot.STATE_PAUSED
                 else -> PlaybackSnapshot.STATE_STOPPED
             },
-            title = track?.name,
-            artist = track?.artists?.mapNotNull { it.name }?.joinToString(", "),
+            title = streamTitle ?: track?.name,
+            artist = if (streamTitle != null) {
+                stationLabel
+            } else {
+                track?.artists?.mapNotNull { it.name }?.joinToString(", ")
+            },
             coverUrl = coverUrl,
             random = random,
             repeatMode = if (!repeat) "off" else if (single) "one" else "all",
