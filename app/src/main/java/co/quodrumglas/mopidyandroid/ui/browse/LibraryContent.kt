@@ -21,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
@@ -251,7 +253,7 @@ private fun LibraryDirRow(
     val icon: ImageVector = when (ref.type) {
         "album" -> Icons.Filled.Album
         "artist" -> Icons.Filled.Person
-        "playlist" -> Icons.AutoMirrored.Filled.PlaylistPlay
+        "playlist" -> Icons.AutoMirrored.Filled.QueueMusic
         else -> Icons.Filled.Folder
     }
     Row(
@@ -277,9 +279,9 @@ private fun LibraryDirRow(
 }
 
 /**
- * A track entry in the queue-row style. Tap = add to queue; swipe LEFT = play
- * now; swipe RIGHT = play next. Name shows from the Ref immediately; artist /
- * album / length fill in from [details] once resolved.
+ * A track entry in the queue-row style. Tap = add to queue; swipe RIGHT = add
+ * to playlist; swipe LEFT = play now / play next. Name shows from the Ref
+ * immediately; artist / album / length fill in from [details] once resolved.
  */
 @Composable
 private fun LibraryTrackRow(
@@ -302,10 +304,19 @@ private fun LibraryTrackRow(
         onLongPress = onInfo,
         leftActions = listOf(
             RevealAction(
-                icon = Icons.Filled.PlayArrow,
-                label = "Play now",
+                icon = Icons.Filled.LibraryAdd,
+                label = "Add to playlist",
                 container = MaterialTheme.colorScheme.tertiaryContainer,
                 content = MaterialTheme.colorScheme.onTertiaryContainer,
+                onAction = onAddToPlaylist,
+            ),
+        ),
+        rightActions = listOf(
+            RevealAction(
+                icon = Icons.Filled.PlayArrow,
+                label = "Play now",
+                container = MaterialTheme.colorScheme.primaryContainer,
+                content = MaterialTheme.colorScheme.onPrimaryContainer,
                 onAction = onPlayNow,
             ),
             RevealAction(
@@ -314,15 +325,6 @@ private fun LibraryTrackRow(
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 content = MaterialTheme.colorScheme.onSecondaryContainer,
                 onAction = onPlayNext,
-            ),
-        ),
-        rightActions = listOf(
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                label = "Add to playlist",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                onAction = onAddToPlaylist,
             ),
         ),
     ) {

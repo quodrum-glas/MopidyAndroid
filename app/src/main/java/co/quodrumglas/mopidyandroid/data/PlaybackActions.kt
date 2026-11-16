@@ -75,4 +75,11 @@ class PlaybackActions(private val repository: MopidyRepository) {
         repository.removeTrackFromPlaylist(playlistUri, playlistName, trackUri)
         return "Removed from \"${playlistName ?: "playlist"}\""
     }
+
+    /** Delete a whole stored playlist. */
+    suspend fun deletePlaylist(uri: String, name: String?): String {
+        val ok = repository.deletePlaylist(uri)
+        return if (ok) "Deleted \"${name ?: "playlist"}\""
+        else "Couldn't delete \"${name ?: "playlist"}\""
+    }
 }

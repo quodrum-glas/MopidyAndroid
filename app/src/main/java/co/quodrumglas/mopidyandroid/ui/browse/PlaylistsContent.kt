@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -89,6 +90,8 @@ fun PlaylistsContent(
     var addToPlaylistFor by remember { mutableStateOf<Ref?>(null) }
     // The playlist track pending a remove-confirmation, or null.
     var pendingRemove by remember { mutableStateOf<Ref?>(null) }
+    // The playlist (root item) pending a delete-confirmation, or null.
+    var pendingDelete by remember { mutableStateOf<Ref?>(null) }
     // When non-null, the track-info dialog is shown for this track.
     var infoTrack by remember { mutableStateOf<Track?>(null) }
 
@@ -168,6 +171,7 @@ fun PlaylistsContent(
                             onOpen = { viewModel.openPlaylist(playlist) },
                             onAdd = { viewModel.addToQueue(playlist) },
                             onReplace = { viewModel.replaceQueue(playlist) },
+                            onDelete = { pendingDelete = playlist },
                         )
                     }
                 }
@@ -212,6 +216,27 @@ fun PlaylistsContent(
         )
     }
 
+    // Confirm before deleting a whole playlist (irreversible on the server).
+    pendingDelete?.let { ref ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+            title = { Text("Delete playlist?") },
+            text = {
+                Text("Permanently delete \"${ref.name ?: "this playlist"}\"? This can't be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deletePlaylist(ref)
+                    pendingDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog(
         track = infoTrack,
         onDismiss = { infoTrack = null },
@@ -219,10 +244,11 @@ fun PlaylistsContent(
 }
 
 /**
- * A playlist row with two reveal actions (consistent with the rest of the app):
- *   swipe right reveals ADD to queue, swipe left reveals REPLACE queue & play.
- * You tap the revealed button to act, so a stray or long swipe never fires an
- * action (and never fires it repeatedly). Tap the row to open its tracks.
+ * A playlist row. Per the app-wide rule, playlist-directed actions sit on the
+ * LEFT (swipe right) and queue-directed actions on the RIGHT (swipe left):
+ *   swipe right reveals DELETE playlist; swipe left reveals ADD to queue and
+ *   REPLACE queue & play. You tap the revealed button to act, so a stray or
+ *   long swipe never fires an action. Tap the row to open its tracks.
  */
 @Composable
 private fun PlaylistRow(
@@ -231,6 +257,7 @@ private fun PlaylistRow(
     onOpen: () -> Unit,
     onAdd: () -> Unit,
     onReplace: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     RevealRow(
@@ -240,19 +267,26 @@ private fun PlaylistRow(
         onClick = onOpen,
         leftActions = listOf(
             RevealAction(
+                icon = Icons.Filled.Delete,
+                label = "Delete playlist",
+                container = MaterialTheme.colorScheme.errorContainer,
+                content = MaterialTheme.colorScheme.onErrorContainer,
+                onAction = onDelete,
+            ),
+        ),
+        rightActions = listOf(
+            RevealAction(
                 icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                 label = "Add to queue",
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 content = MaterialTheme.colorScheme.onSecondaryContainer,
                 onAction = onAdd,
             ),
-        ),
-        rightActions = listOf(
             RevealAction(
                 icon = Icons.Filled.PlayArrow,
                 label = "Replace queue and play",
-                container = MaterialTheme.colorScheme.tertiaryContainer,
-                content = MaterialTheme.colorScheme.onTertiaryContainer,
+                container = MaterialTheme.colorScheme.primaryContainer,
+                content = MaterialTheme.colorScheme.onPrimaryContainer,
                 onAction = onReplace,
             ),
         ),
@@ -385,10 +419,11 @@ private fun OpenedPlaylist(
 
 /**
  * A playlist track row in the queue-row visual style (thumbnail + title).
- * Tap = add to queue. Swipe LEFT (end-to-start) = play now; swipe RIGHT
- * (start-to-end) = play next. Like the queue screen, the row never actually
- * dismisses: we veto the settle (confirmValueChange returns false) and fire the
- * action, so the row springs back.
+ * Tap = add to queue. Swipe RIGHT (start-to-end) = add to playlist / remove
+ * from playlist; swipe LEFT (end-to-start) = play now / play next. Like the
+ * queue screen, the row never actually dismisses: we veto the settle
+ * (confirmValueChange returns false) and fire the action, so the row springs
+ * back.
  *
  * The thumbnail is a music-note placeholder: playlist items come from
  * get_items as lightweight Refs with no cover art, and we deliberately avoid a
@@ -416,26 +451,10 @@ private fun PlaylistTrackRow(
         onLongPress = onInfo,
         leftActions = listOf(
             RevealAction(
-                icon = Icons.Filled.PlayArrow,
-                label = "Play now",
+                icon = Icons.Filled.LibraryAdd,
+                label = "Add to playlist",
                 container = MaterialTheme.colorScheme.tertiaryContainer,
                 content = MaterialTheme.colorScheme.onTertiaryContainer,
-                onAction = onPlayNow,
-            ),
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                label = "Play next",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                onAction = onPlayNext,
-            ),
-        ),
-        rightActions = listOf(
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                label = "Add to playlist",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
                 onAction = onAddToPlaylist,
             ),
             RevealAction(
@@ -444,6 +463,22 @@ private fun PlaylistTrackRow(
                 container = MaterialTheme.colorScheme.errorContainer,
                 content = MaterialTheme.colorScheme.onErrorContainer,
                 onAction = onRemoveFromPlaylist,
+            ),
+        ),
+        rightActions = listOf(
+            RevealAction(
+                icon = Icons.Filled.PlayArrow,
+                label = "Play now",
+                container = MaterialTheme.colorScheme.primaryContainer,
+                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                onAction = onPlayNow,
+            ),
+            RevealAction(
+                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                label = "Play next",
+                container = MaterialTheme.colorScheme.secondaryContainer,
+                content = MaterialTheme.colorScheme.onSecondaryContainer,
+                onAction = onPlayNext,
             ),
         ),
     ) {

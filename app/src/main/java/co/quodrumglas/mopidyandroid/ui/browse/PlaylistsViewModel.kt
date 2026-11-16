@@ -111,6 +111,22 @@ class PlaylistsViewModel(application: Application) : AndroidViewModel(applicatio
         actions.replaceQueue(uris)
     }
 
+    /** Delete a whole playlist, surface a status message, then reload the list. */
+    fun deletePlaylist(playlist: Ref) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                actions.deletePlaylist(playlist.uri, playlist.name)
+            }.fold(
+                onSuccess = { it },
+                onFailure = {
+                    if (repository.isHandledByReconnect()) null else (it.message ?: "Failed to delete playlist")
+                },
+            )
+            if (msg != null) _uiState.value = _uiState.value.copy(message = msg)
+            loadPlaylists()
+        }
+    }
+
     // --- Single-track actions (opened-playlist rows) ----------------------
 
     fun addItemToQueue(item: Ref) = runAction("Failed to add track") {

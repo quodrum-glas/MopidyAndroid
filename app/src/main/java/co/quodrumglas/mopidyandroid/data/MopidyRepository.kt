@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -351,6 +352,16 @@ class MopidyRepository(val client: MopidyClient) {
         val result = client.call("core.playlists.create", jsonParams("name" to name))
         val obj = result as? JsonObject ?: return null
         return (obj["uri"] as? JsonPrimitive)?.content
+    }
+
+    /**
+     * Delete the playlist identified by [uri]. Mopidy's core.playlists.delete
+     * returns true/false (false if the backend is read-only or the uri is
+     * unknown); we surface that so callers can report failure.
+     */
+    suspend fun deletePlaylist(uri: String): Boolean {
+        val result = client.call("core.playlists.delete", jsonParams("uri" to uri))
+        return (result as? JsonPrimitive)?.booleanOrNull ?: true
     }
 
     /**

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -276,7 +278,7 @@ fun SearchResultsContent(
 private fun iconFor(type: String?): ImageVector = when (type) {
     "album" -> Icons.Filled.Album
     "artist" -> Icons.Filled.Person
-    else -> Icons.AutoMirrored.Filled.PlaylistPlay
+    else -> Icons.AutoMirrored.Filled.QueueMusic
 }
 
 /** A tappable artist/album/navigable row. */
@@ -332,10 +334,19 @@ private fun SearchTrackRow(
         onLongPress = onInfo,
         leftActions = listOf(
             RevealAction(
-                icon = Icons.Filled.PlayArrow,
-                label = "Play now",
+                icon = Icons.Filled.LibraryAdd,
+                label = "Add to playlist",
                 container = MaterialTheme.colorScheme.tertiaryContainer,
                 content = MaterialTheme.colorScheme.onTertiaryContainer,
+                onAction = onAddToPlaylist,
+            ),
+        ),
+        rightActions = listOf(
+            RevealAction(
+                icon = Icons.Filled.PlayArrow,
+                label = "Play now",
+                container = MaterialTheme.colorScheme.primaryContainer,
+                content = MaterialTheme.colorScheme.onPrimaryContainer,
                 onAction = onPlayNow,
             ),
             RevealAction(
@@ -344,15 +355,6 @@ private fun SearchTrackRow(
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 content = MaterialTheme.colorScheme.onSecondaryContainer,
                 onAction = onPlayNext,
-            ),
-        ),
-        rightActions = listOf(
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                label = "Add to playlist",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                onAction = onAddToPlaylist,
             ),
         ),
     ) {
