@@ -158,6 +158,11 @@ class ServerListViewModel(application: Application) : AndroidViewModel(applicati
         _connectState.value = _connectState.value.copy(connectedServerId = null)
     }
 
+    /** User-initiated disconnect from the active server. */
+    fun disconnect() {
+        client.disconnect()
+    }
+
     /** Clear any shown error. */
     fun clearError() {
         _connectState.value = _connectState.value.copy(errorText = null)

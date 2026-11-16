@@ -2,6 +2,7 @@ package co.quodrumglas.mopidyandroid.ui.servers
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,12 +20,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,6 +63,7 @@ fun ServerListScreen(
     modifier: Modifier = Modifier,
     onConnected: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onExit: () -> Unit = {},
     viewModel: ServerListViewModel = viewModel(),
 ) {
     val serversState by viewModel.serversState.collectAsStateWithLifecycle()
@@ -91,22 +95,24 @@ fun ServerListScreen(
                 .padding(horizontal = 16.dp),
         ) {
             // Header styled like the Browse screens (Playlists / Settings):
-            // a plain Row with an optional back arrow + title, not a TopAppBar.
+            // a plain Row with a back arrow + title, not a TopAppBar. The arrow
+            // is always present so the header/list never shift between the
+            // connected (overlay) and disconnected (landing) entry points.
+            // On the landing screen there is nothing to return to, so Back
+            // exits the app via the host-provided fallback.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
+                IconButton(onClick = { onBack?.invoke() ?: onExit() }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                    )
                 }
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = "Mopidy servers",
                     style = MaterialTheme.typography.titleMedium,
@@ -124,14 +130,18 @@ fun ServerListScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(serversState.servers, key = { it.id }) { server ->
+                        val isConnected =
+                            connectState.connectionState is co.quodrumglas.mopidyandroid.data.ConnectionState.Connected &&
+                                server.id == serversState.activeId
                         ServerRow(
                             server = server,
-                            isActive = server.id == serversState.activeId,
+                            isConnected = isConnected,
                             isConnecting = connectState.isConnecting &&
                                 connectState.connectingServerId == server.id,
                             onConnect = { viewModel.connect(server) },
                             onEdit = { editing = server },
                             onDelete = { viewModel.deleteServer(server.id) },
+                            onDisconnect = { viewModel.disconnect() },
                         )
                     }
                 }
@@ -178,17 +188,26 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 @Composable
 private fun ServerRow(
     server: Server,
-    isActive: Boolean,
+    isConnected: Boolean,
     isConnecting: Boolean,
     onConnect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = !isConnecting, onClick = onConnect),
+            .clickable(enabled = !isConnecting && !isConnected, onClick = onConnect),
+        colors = if (isConnected) {
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        } else {
+            CardDefaults.cardColors()
+        },
     ) {
         Row(
             modifier = Modifier
@@ -197,33 +216,43 @@ private fun ServerRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(server.displayName, style = MaterialTheme.typography.titleMedium)
-                    if (isActive) {
-                        Spacer(Modifier.height(0.dp).padding(end = 6.dp))
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = "Active",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                Text(server.displayName, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "${if (server.secure) "wss" else "ws"}://${server.host}:${server.port}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isConnected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
 
-            if (isConnecting) {
-                CircularProgressIndicator(modifier = Modifier.height(24.dp))
-            } else {
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Filled.Edit, contentDescription = "Edit")
+            when {
+                isConnecting -> {
+                    // Match the 48dp IconButton footprint so the row height
+                    // (and the list/header layout) doesn't jump while connecting.
+                    Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
                 }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                // Connected: no edit/delete - just a Disconnect action.
+                isConnected -> {
+                    IconButton(onClick = onDisconnect) {
+                        Icon(Icons.Filled.LinkOff, contentDescription = "Disconnect")
+                    }
+                }
+                else -> {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit")
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                    }
                 }
             }
         }

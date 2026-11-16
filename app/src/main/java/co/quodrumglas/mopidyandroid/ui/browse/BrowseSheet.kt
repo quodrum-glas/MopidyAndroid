@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.FormatLineSpacing
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
@@ -49,6 +51,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import co.quodrumglas.mopidyandroid.data.model.PlaybackState
+import co.quodrumglas.mopidyandroid.data.ConnectionState
+import co.quodrumglas.mopidyandroid.MopidyApp
 import co.quodrumglas.mopidyandroid.data.settings.ListDensity
 import co.quodrumglas.mopidyandroid.ui.nowplaying.NowPlayingViewModel
 
@@ -335,8 +340,39 @@ private fun SettingsView(
     var timeoutMenuOpen by remember { mutableStateOf(false) }
     val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
     var densityMenuOpen by remember { mutableStateOf(false) }
+    val app = LocalContext.current.applicationContext as MopidyApp
+    val connectionState by app.mopidyClient.connectionState.collectAsStateWithLifecycle()
+    val isConnected = connectionState is ConnectionState.Connected
 
     Column(modifier = modifier) {
+        // When connected, a first row shows the status + a Disconnect action.
+        if (isConnected) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CloudDone,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text = "Connected",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Filled.LinkOff,
+                    contentDescription = "Disconnect",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.clickable { app.mopidyClient.disconnect() },
+                )
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()

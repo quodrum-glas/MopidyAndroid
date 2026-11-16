@@ -366,6 +366,7 @@ class MainActivity : ComponentActivity() {
                         // FAB), so it handles its own insets; don't double-pad.
                         ServerListScreen(
                             onConnected = { showNowPlaying = true },
+                            onExit = { this@MainActivity.finish() },
                         )
                     }
                 }
