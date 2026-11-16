@@ -13,6 +13,16 @@
     -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!--
+      OS media card: a foreground service hosts a MediaSession (OS media
+      controls + lock screen) and a MediaStyle notification. FOREGROUND_SERVICE*
+      are normal (auto-granted) install-time permissions; POST_NOTIFICATIONS is
+      a runtime permission (Android 13+) requested only when the service starts.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".MopidyApp"
         android:allowBackup="true"
@@ -36,6 +46,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+          Foreground service hosting the OS media card (MediaSession + media
+          controls + MediaStyle notification). Not exported (started only from
+          within the app). mediaPlayback is the correct FGS category for a
+          media control surface.
+        -->
+        <service
+            android:name=".widget.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 
 </manifest>

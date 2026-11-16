@@ -58,6 +58,11 @@ dependencies {
     // Image loading for cover art (Coil 3 + its OkHttp network fetcher)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+
+    // Media session: OS media controls (shade/lock screen/QS), media keys,
+    // and the MediaStyle notification powering the Live widget.
+    implementation(libs.androidx.media)
+    implementation(libs.androidx.lifecycle.service)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

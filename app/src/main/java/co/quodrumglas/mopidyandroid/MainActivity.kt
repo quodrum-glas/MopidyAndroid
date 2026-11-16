@@ -1,5 +1,6 @@
 package co.quodrumglas.mopidyandroid
 
+import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -45,6 +46,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import co.quodrumglas.mopidyandroid.data.ConnectionState
+import co.quodrumglas.mopidyandroid.widget.PlaybackService
 import co.quodrumglas.mopidyandroid.ui.browse.BrowseScreen
 import co.quodrumglas.mopidyandroid.ui.nowplaying.NowPlayingScreen
 import co.quodrumglas.mopidyandroid.ui.queue.QueueScreen
@@ -75,9 +77,20 @@ class MainActivity : ComponentActivity() {
     private val localNetworkPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op */ }
 
+    /**
+     * Launcher for the Android 13+ POST_NOTIFICATIONS runtime permission. The
+     * OS media card is a MediaStyle notification, so without this grant the
+     * card is invisible on API 33+. The result isn't acted on: the
+     * MediaSession (and thus the service) still runs, the notification is just
+     * suppressed until the user grants it.
+     */
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         maybeRequestLocalNetworkPermission()
+        maybeRequestNotificationPermission()
         enableEdgeToEdge()
         setContent {
             MopidyAndroidTheme {
@@ -104,14 +117,24 @@ class MainActivity : ComponentActivity() {
                     .collectAsStateWithLifecycle()
                 LaunchedEffect(connectionState) {
                     when (connectionState) {
-                        is ConnectionState.Connected -> showNowPlaying = true
+                        is ConnectionState.Connected -> {
+                            showNowPlaying = true
+                            // Bring up the OS media card (MediaSession +
+                            // MediaStyle notification), decoupled from any
+                            // widget: while the app has a live connection, the
+                            // foreground service owns the controls.
+                            PlaybackService.start(this@MainActivity)
+                        }
                         // While auto-reconnecting after a drop, keep showing the
                         // connected UI (it'll resync on reconnect) instead of
-                        // bouncing to the server list.
+                        // bouncing to the server list. Leave the service running
+                        // so the card persists across the brief drop.
                         is ConnectionState.Reconnecting -> Unit
                         else -> {
                             showNowPlaying = false
                             showServers = false
+                            // No live connection -> tear down the media card.
+                            PlaybackService.stop(this@MainActivity)
                         }
                     }
                 }
@@ -354,6 +377,21 @@ class MainActivity : ComponentActivity() {
         val granted = ContextCompat.checkSelfPermission(this, perm) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) localNetworkPermissionLauncher.launch(perm)
+    }
+
+    /**
+     * Request POST_NOTIFICATIONS (Android 13+) so the OS media card's
+     * MediaStyle notification is visible. Harmless/no-op on older OS where the
+     * permission doesn't exist. Requested once on launch; denial only hides the
+     * notification, the MediaSession still works.
+     */
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
