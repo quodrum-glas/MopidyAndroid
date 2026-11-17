@@ -23,11 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,39 +76,37 @@ fun BrowseScreen(
         }
     }
 
-    // Per-level scroll memory: push the parent's position on descend (child
-    // starts at top), pop and restore it on go-up (child position forgotten).
-    val scrollStack = remember { mutableStateListOf<Pair<Int, Int>>() }
-    var prevLevel by remember { mutableStateOf(levelKey) }
-    var pendingRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    val lastScroll = remember { mutableStateOf(0 to 0) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { lastScroll.value = it }
-    }
-    // New content at the same level (e.g. one drill replaced by another): start
-    // at the top. Level changes are handled by the effect below instead.
-    LaunchedEffect(contentKey) {
-        if (levelKey == prevLevel) listState.scrollToItem(0)
-    }
-    LaunchedEffect(levelKey) {
-        when {
-            levelKey > prevLevel -> {
-                scrollStack.add(lastScroll.value)
-                listState.scrollToItem(0)
+    // Per-level scroll memory. Descending saves the parent's position and starts
+    // the child at the top; going up restores the parent, and the position of the
+    // level we leave is forgotten. This runs as a SideEffect that calls
+    // requestScrollToItem, which is applied at the next measure: the list is
+    // already at the right place on the first frame, with no visible jump.
+    val memory = remember { ScrollMemory(levelKey, contentKey) }
+    SideEffect {
+        if (levelKey > memory.level) {
+            memory.saved.addLast(listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+            memory.pending = null
+            listState.requestScrollToItem(0)
+        } else if (levelKey < memory.level) {
+            // Going up may skip levels (jump to root): restore the last one popped.
+            var target = 0 to 0
+            repeat(memory.level - levelKey) {
+                target = memory.saved.removeLastOrNull() ?: (0 to 0)
             }
-            levelKey < prevLevel -> {
-                pendingRestore = if (scrollStack.isNotEmpty()) scrollStack.removeAt(scrollStack.lastIndex) else 0 to 0
+            memory.pending = target
+        } else if (contentKey != memory.content) {
+            // New content at the same level (one drill replaced by another).
+            listState.requestScrollToItem(0)
+        }
+        memory.level = levelKey
+        memory.content = contentKey
+        // Apply the restore as soon as the level's content is actually present.
+        memory.pending?.let { target ->
+            if (!config.isLoading && !isEmpty) {
+                listState.requestScrollToItem(target.first, target.second)
+                memory.pending = null
             }
         }
-        prevLevel = levelKey
-    }
-    // Apply a pending restore once the parent level's content is present.
-    LaunchedEffect(pendingRestore, config.sections, config.isLoading) {
-        val target = pendingRestore ?: return@LaunchedEffect
-        if (config.isLoading || isEmpty) return@LaunchedEffect
-        listState.scrollToItem(target.first, target.second)
-        pendingRestore = null
     }
 
     // Lazy resolve details + art for the visible TRACK rows only.
@@ -157,6 +152,16 @@ fun BrowseScreen(
             }
         }
     }
+}
+
+/**
+ * Remembers where the user was at each navigation level so a go-up can restore
+ * it. Plain (non-observable) state on purpose: it is only read and written from
+ * a SideEffect and must not trigger recomposition.
+ */
+private class ScrollMemory(var level: Int, var content: Any?) {
+    val saved = ArrayDeque<Pair<Int, Int>>()
+    var pending: Pair<Int, Int>? = null
 }
 
 @Composable
