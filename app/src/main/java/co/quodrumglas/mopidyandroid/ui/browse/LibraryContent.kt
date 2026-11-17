@@ -1,60 +1,29 @@
 package co.quodrumglas.mopidyandroid.ui.browse
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import co.quodrumglas.mopidyandroid.data.model.Track
 import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
-import co.quodrumglas.mopidyandroid.ui.components.NavRow
-import co.quodrumglas.mopidyandroid.ui.components.navIconFor
-import co.quodrumglas.mopidyandroid.ui.components.TrackRow
-import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
+import co.quodrumglas.mopidyandroid.ui.components.BrowseConfig
+import co.quodrumglas.mopidyandroid.ui.components.BrowseScreen
+import co.quodrumglas.mopidyandroid.ui.components.BrowseSection
+import co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog
 
 /**
- * The Library browse view: a directory tree (core.library.browse). A sticky
- * header shows the current folder with a back button (up one level). Entries
- * are either navigable (directory / album / artist - tap to descend) or tracks
- * (queue-style rows: tap = add, swipe-left = play now, swipe-right = play next),
- * with artist/album/length and cover art resolved lazily per visible row.
+ * The Library browse view: a directory tree (core.library.browse). It renders
+ * through the shared [BrowseScreen]; Library's specifics are N-level navigation
+ * (depth drives the scroll memory), an always-present folder header and
+ * pull-to-refresh. Entries are navigable (directory / album / artist) or tracks.
  */
-@OptIn(FlowPreview::class)
 @Composable
 fun LibraryContent(
     modifier: Modifier = Modifier,
@@ -68,203 +37,52 @@ fun LibraryContent(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
 
-    val revealController = rememberRevealController()
     var addToPlaylistFor by remember { mutableStateOf<Ref?>(null) }
-    // When non-null, the track-info dialog is shown for this track.
     var infoTrack by remember { mutableStateOf<Track?>(null) }
     LaunchedEffect(Unit) { viewModel.loadPlaylists() }
 
-    // Re-tapping the active Library tab (resetSignal bumps) jumps to the root
-    // folder. The initial 0 is ignored so first composition doesn't reset.
+    // Re-tapping the active Library tab (resetSignal bumps) jumps to the root.
     LaunchedEffect(resetSignal) {
         if (resetSignal > 0) viewModel.goToRoot()
     }
 
-    // System back steps up one library folder before letting back bubble up
-    // (to collapse Browse). Only enabled when there's a parent level.
+    // System back steps up one folder before letting back bubble up.
     BackHandler(enabled = uiState.canGoUp) { viewModel.goUp() }
 
-    val context = LocalContext.current
-    LaunchedEffect(uiState.message) {
-        uiState.message?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            viewModel.consumeMessage()
-        }
-    }
-
-    val listState = rememberLazyListState()
-
-    // Scroll-position stack mirroring the folder navigation stack. A single list
-    // is reused across levels, so on descend we PUSH the parent's scroll and jump
-    // the child to the top; on go-up we POP and restore the parent where it was.
-    // The position we leave a child at is never saved (re-entering starts fresh).
-    val scrollStack = remember { mutableStateListOf<Pair<Int, Int>>() }
-    var prevDepth by remember { mutableStateOf(uiState.depth) }
-    // Pending restore target set when going up; applied once the parent folder's
-    // items have actually loaded so the scroll sticks.
-    var pendingRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-
-    // Continuously remember the CURRENT level's live scroll position. We read
-    // this when descending, because enter() clears items in the same state
-    // update that bumps depth, so by the time the depth effect runs the list is
-    // already empty and would report 0.
-    val lastScroll = remember { mutableStateOf(0 to 0) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { lastScroll.value = it }
-    }
-
-    LaunchedEffect(uiState.depth) {
-        val newDepth = uiState.depth
-        when {
-            newDepth > prevDepth -> {
-                // Descending: remember where the parent was, then child at top.
-                scrollStack.add(lastScroll.value)
-                listState.scrollToItem(0)
-            }
-            newDepth < prevDepth -> {
-                // Going up: pop the parent's saved position and restore it after
-                // its items load (see the pendingRestore effect below).
-                pendingRestore = if (scrollStack.isNotEmpty()) scrollStack.removeAt(scrollStack.lastIndex) else 0 to 0
-            }
-        }
-        prevDepth = newDepth
-    }
-
-    // Apply a pending restore once the (parent) folder content is present.
-    LaunchedEffect(pendingRestore, uiState.items, uiState.isLoading) {
-        val target = pendingRestore ?: return@LaunchedEffect
-        if (uiState.isLoading || uiState.items.isEmpty()) return@LaunchedEffect
-        listState.scrollToItem(target.first, target.second)
-        pendingRestore = null
-    }
-
-    // Resolve details + art for visible TRACK rows only, in one batched call
-    // per window (directories excluded - lookup/get_images on a non-track uri
-    // can hang the round-trip).
-    LaunchedEffect(listState, uiState.items) {
-        val trackUris = uiState.items.filter { it.type == "track" }.map { it.uri }.toSet()
-        snapshotFlow {
-            // Item keys are prefixed ("$i:uri") to tolerate duplicate uris, so
-            // strip the leading "index:" to recover the raw uri. (uris contain
-            // colons, so split on the FIRST colon only.)
-            listState.layoutInfo.visibleItemsInfo
-                .mapNotNull { it.key as? String }
-                .map { it.substringAfter(':') }
-        }
-            // Coalesce scroll frames: wait for the scroll to settle, then fire
-            // ONE batched request for the whole settled window (not per row).
-            .debounce(120)
-            .distinctUntilChanged()
-            .collect { visibleKeys ->
-                val visibleTracks = visibleKeys.filter { it in trackUris }
-                if (visibleTracks.isNotEmpty()) viewModel.requestForVisible(visibleTracks)
-            }
-    }
-
-    PullToRefreshBox(
-        // Show the pull-refresh wheel only for an actual refresh (content
-        // already present), not the initial load - the centered spinner below
-        // covers that, so we don't get two wheels at once.
-        isRefreshing = uiState.isLoading && uiState.items.isNotEmpty(),
+    val hasTracks = uiState.items.any { it.type == "track" }
+    val config = BrowseConfig(
+        sections = listOf(BrowseSection(refs = uiState.items)),
+        isLoading = uiState.isLoading,
+        error = uiState.errorText,
+        emptyText = "Nothing here",
+        trackDetails = trackDetails,
+        coverArt = coverArt,
+        title = uiState.title,
+        canGoUp = uiState.canGoUp,
+        onUp = viewModel::goUp,
+        alwaysShowHeader = true,
         onRefresh = viewModel::refresh,
-        modifier = modifier.fillMaxSize(),
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            stickyHeader {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = viewModel::goUp, enabled = uiState.canGoUp) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Up one level",
-                        )
-                    }
-                    Text(
-                        text = uiState.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    // Append / Replace act on the current folder's tracks;
-                    // only enabled when this folder actually contains tracks.
-                    val hasTracks = uiState.items.any { it.type == "track" }
-                    if (hasTracks) {
-                        IconButton(onClick = viewModel::appendAllTracks) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                contentDescription = "Append all tracks to queue",
-                            )
-                        }
-                        IconButton(onClick = viewModel::replaceWithAllTracks) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Replace queue and play all tracks",
-                            )
-                        }
-                    }
-                }
-            }
+        onAppendAll = if (hasTracks) viewModel::appendAllTracks else null,
+        onReplaceAll = if (hasTracks) viewModel::replaceWithAllTracks else null,
+        onEnter = viewModel::enter,
+        onTapTrack = viewModel::addItemToQueue,
+        onPlayNow = viewModel::playNow,
+        onPlayNext = viewModel::playNext,
+        onAddToPlaylist = { addToPlaylistFor = it },
+        onShowInfo = { ref -> trackDetails[ref.uri]?.let { infoTrack = it } },
+        requestVisible = viewModel::requestForVisible,
+    )
 
-            if (uiState.isLoading && uiState.items.isEmpty()) {
-                item {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
+    BrowseScreen(
+        config = config,
+        levelKey = uiState.depth,
+        message = uiState.message,
+        onConsumeMessage = viewModel::consumeMessage,
+        trackVertical = density.trackVertical,
+        navVertical = density.navVertical,
+        modifier = modifier,
+    )
 
-            uiState.errorText?.let { err ->
-                item {
-                    Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-            }
-
-            // Tidal can return the same uri twice within a browse result
-            // (e.g. a playlist listed under multiple sections), which would
-            // collide as a LazyColumn key and crash on scroll. Prefix the key
-            // with the index to keep it unique.
-            itemsIndexed(uiState.items, key = { i, it -> "$i:${it.uri}" }) { _, ref ->
-                if (ref.type == "track") {
-                    TrackRow(
-                        uri = ref.uri,
-                        name = ref.name,
-                        details = trackDetails[ref.uri],
-                        coverArtUrl = coverArt[ref.uri],
-                        controller = revealController,
-                        onTap = { viewModel.addItemToQueue(ref) },
-                        onPlayNow = { viewModel.playNow(ref) },
-                        onPlayNext = { viewModel.playNext(ref) },
-                        onAddToPlaylist = { addToPlaylistFor = ref },
-                        onInfo = { trackDetails[ref.uri]?.let { infoTrack = it } },
-                        vertical = density.trackVertical,
-                    )
-                } else {
-                    NavRow(
-                        name = ref.name ?: ref.uri,
-                        icon = navIconFor(ref.type),
-                        onClick = { viewModel.enter(ref) },
-                        vertical = density.navVertical,
-                    )
-                }
-            }
-        }
-    }
-
-    // Add-to-playlist picker for a swiped track.
     addToPlaylistFor?.let { ref ->
         AddToPlaylistDialog(
             playlists = playlists,
@@ -280,10 +98,8 @@ fun LibraryContent(
         )
     }
 
-    co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog(
+    TrackInfoDialog(
         track = infoTrack,
         onDismiss = { infoTrack = null },
     )
 }
-
-
