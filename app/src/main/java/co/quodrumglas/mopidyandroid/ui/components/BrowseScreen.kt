@@ -2,14 +2,13 @@ package co.quodrumglas.mopidyandroid.ui.components
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -20,8 +19,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,22 +34,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import co.quodrumglas.mopidyandroid.data.model.Ref
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import co.quodrumglas.mopidyandroid.data.model.Ref
 
 /**
  * The generic browse screen shared by Library, Search and Playlists. It owns
- * everything the three had in common: the loading / error / empty shell, the
- * one-shot status toast, a pinned header with up-navigation and append/replace,
- * per-level scroll memory, and the lazy cover-art / detail resolution for the
- * currently visible track rows. Each tab's view model supplies a [BrowseConfig]
- * that fills in the content and the available actions.
+ * everything the three had in common: the header with up-navigation and
+ * append/replace, the loading / error / empty states, the one-shot status
+ * toast, pull-to-refresh, per-level scroll memory, and the lazy cover-art /
+ * detail resolution for the currently visible track rows. Each tab's view model
+ * supplies a [BrowseConfig] that fills in the content and the available actions.
  *
- * [levelKey] identifies the current navigation level: when it changes, the list
- * snaps to the top for a descent and restores the parent's position on a go-up.
- * [message] / [onConsumeMessage] drive the status toast.
+ * [levelKey] identifies the current navigation level: when it grows the list
+ * snaps to the top (the parent's position is remembered), and when it shrinks
+ * the parent's position is restored. [message] / [onConsumeMessage] drive the
+ * status toast.
  */
 @OptIn(FlowPreview::class)
 @Composable
@@ -65,6 +65,7 @@ fun BrowseScreen(
 ) {
     val revealController = rememberRevealController()
     val listState = rememberLazyListState()
+    val isEmpty = config.sections.all { it.refs.isEmpty() }
 
     // One-shot status toast.
     val context = LocalContext.current
@@ -97,9 +98,10 @@ fun BrowseScreen(
         }
         prevLevel = levelKey
     }
+    // Apply a pending restore once the parent level's content is present.
     LaunchedEffect(pendingRestore, config.sections, config.isLoading) {
         val target = pendingRestore ?: return@LaunchedEffect
-        if (config.isLoading || config.sections.all { it.refs.isEmpty() }) return@LaunchedEffect
+        if (config.isLoading || isEmpty) return@LaunchedEffect
         listState.scrollToItem(target.first, target.second)
         pendingRestore = null
     }
@@ -126,32 +128,76 @@ fun BrowseScreen(
             }
     }
 
-    Box(modifier = modifier) {
-        when {
-            config.isLoading && config.sections.all { it.refs.isEmpty() } -> {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
+    Column(modifier = modifier) {
+        if (config.canGoUp || config.alwaysShowHeader) {
+            BrowseHeader(config)
+        }
+        val refresh = config.onRefresh
+        if (refresh != null) {
+            PullToRefreshBox(
+                // Only show the refresh wheel for an actual refresh (content
+                // already present); the centered spinner covers the first load.
+                isRefreshing = config.isLoading && !isEmpty,
+                onRefresh = refresh,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                BrowseBody(config, isEmpty, listState, trackVertical, navVertical, revealController)
             }
-            config.error != null -> {
-                Text(
-                    text = config.error,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+        } else {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                BrowseBody(config, isEmpty, listState, trackVertical, navVertical, revealController)
             }
-            config.sections.all { it.refs.isEmpty() } && config.title == null && !config.alwaysShowHeader -> {
-                Text(
-                    text = config.emptyText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            else -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (config.canGoUp || config.alwaysShowHeader) {
-                        BrowseHeader(config)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.BrowseBody(
+    config: BrowseConfig,
+    isEmpty: Boolean,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    trackVertical: Int,
+    navVertical: Int,
+    revealController: RevealController,
+) {
+    when {
+        config.isLoading && isEmpty -> {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+        config.error != null -> {
+            Text(
+                text = config.error,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        isEmpty -> {
+            Text(
+                text = config.emptyText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        else -> {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                config.sections.forEachIndexed { s, section ->
+                    if (section.header != null && section.refs.isNotEmpty()) {
+                        item(key = "header:$s") {
+                            Text(
+                                text = section.header,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
-                    BrowseList(config, listState, trackVertical, navVertical, revealController)
+                    itemsIndexed(
+                        section.refs,
+                        key = { i, ref -> "$s:$i:${ref.uri}" },
+                    ) { _, ref ->
+                        BrowseRow(config, section, ref, trackVertical, navVertical, revealController)
+                    }
                 }
             }
         }
@@ -179,68 +225,22 @@ private fun BrowseHeader(config: BrowseConfig) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (config.onAppendAll != null) {
-            IconButton(onClick = config.onAppendAll) {
+        config.onAppendAll?.let { append ->
+            IconButton(onClick = append) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                     contentDescription = "Append all tracks to queue",
                 )
             }
         }
-        if (config.onReplaceAll != null) {
-            IconButton(onClick = config.onReplaceAll) {
+        config.onReplaceAll?.let { replace ->
+            IconButton(onClick = replace) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = "Replace queue and play all",
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ColumnScope.BrowseList(
-    config: BrowseConfig,
-    listState: LazyListState,
-    trackVertical: Int,
-    navVertical: Int,
-    revealController: RevealController,
-) {
-    val list: @Composable (Modifier) -> Unit = { mod ->
-        LazyColumn(state = listState, modifier = mod) {
-            config.sections.forEachIndexed { s, section ->
-                if (section.header != null && section.refs.isNotEmpty()) {
-                    item(key = "header:$s") {
-                        Text(
-                            text = section.header,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    }
-                }
-                itemsIndexed(
-                    section.refs,
-                    key = { i, ref -> "$s:$i:${ref.uri}" },
-                ) { _, ref ->
-                    BrowseRow(config, section, ref, trackVertical, navVertical, revealController)
-                }
-            }
-        }
-    }
-    val refresh = config.onRefresh
-    if (refresh != null) {
-        PullToRefreshBox(
-            // Only show the refresh wheel for an actual refresh (content already
-            // present), not the initial load - the centered spinner covers that.
-            isRefreshing = config.isLoading && config.sections.any { it.refs.isNotEmpty() },
-            onRefresh = refresh,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
-            list(Modifier.fillMaxSize())
-        }
-    } else {
-        list(Modifier.weight(1f).fillMaxWidth())
     }
 }
 
@@ -274,6 +274,11 @@ private fun BrowseRow(
             icon = section.iconFor(ref),
             onClick = { config.onEnter(ref) },
             vertical = navVertical,
+            controller = revealController,
+            rowKey = ref.uri,
+            onAddToQueue = config.onAddNavToQueue?.let { add -> { add(ref) } },
+            onReplaceQueue = config.onReplaceQueueWithNav?.let { replace -> { replace(ref) } },
+            onDelete = config.onDeleteNav?.let { delete -> { delete(ref) } },
         )
     }
 }

@@ -1,31 +1,11 @@
 package co.quodrumglas.mopidyandroid.ui.browse
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,33 +14,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import co.quodrumglas.mopidyandroid.data.model.Track
-import co.quodrumglas.mopidyandroid.ui.components.RevealAction
 import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
-import co.quodrumglas.mopidyandroid.ui.components.RevealController
-import co.quodrumglas.mopidyandroid.ui.components.RevealRow
-import co.quodrumglas.mopidyandroid.ui.components.TrackRow
-import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
+import co.quodrumglas.mopidyandroid.ui.components.BrowseConfig
+import co.quodrumglas.mopidyandroid.ui.components.BrowseScreen
+import co.quodrumglas.mopidyandroid.ui.components.BrowseSection
+import co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog
 
 /**
- * The Playlists view shown in the Browse middle. Two levels:
- *   - Playlist list: each row swipe-right ADDS the playlist to the queue,
- *     swipe-left REPLACES the queue with it (and plays). Tap opens the
- *     playlist's tracks.
- *   - Opened playlist: its tracks; tap a track to play it; a back row returns
- *     to the list.
+ * The Playlists view, rendered through the shared [BrowseScreen]. Two levels:
+ *   - Playlist list: tap opens a playlist; swipe right deletes it, swipe left
+ *     adds it to the queue or replaces the queue with it.
+ *   - Opened playlist: its tracks, with the usual track swipes plus remove.
+ * Playlists are mutable, so this is the only tab that supplies the delete and
+ * remove actions; both ask for confirmation first.
  */
 @Composable
 fun PlaylistsContent(
@@ -86,99 +57,56 @@ fun PlaylistsContent(
     var pendingRemove by remember { mutableStateOf<Ref?>(null) }
     // The playlist (root item) pending a delete-confirmation, or null.
     var pendingDelete by remember { mutableStateOf<Ref?>(null) }
-    // When non-null, the track-info dialog is shown for this track.
     var infoTrack by remember { mutableStateOf<Track?>(null) }
 
-    // Scroll state for the root playlist list, hoisted so it survives opening
-    // and closing a playlist - going back keeps the list where it was.
-    val rootListState = rememberLazyListState()
+    // System back, when a playlist is open, returns to the playlist list.
+    BackHandler(enabled = uiState.opened != null) { viewModel.closePlaylist() }
 
-    // System back, when a playlist is open, returns to the playlist list
-    // (rather than letting back propagate up to close Browse / the app).
-    BackHandler(enabled = uiState.opened != null) {
-        viewModel.closePlaylist()
+    val opened = uiState.opened
+    // Everything inside a playlist is a track, whatever type the server tags it with.
+    val items = if (opened != null) {
+        uiState.openedItems.map { it.copy(type = "track") }
+    } else {
+        uiState.playlists
     }
-
-    // One-shot messages (add/replace results) via toast.
-    val context = LocalContext.current
-    LaunchedEffect(uiState.message) {
-        uiState.message?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            viewModel.consumeMessage()
-        }
-    }
-
-    PullToRefreshBox(
-        // Only the pull-refresh wheel on a genuine refresh of the already-
-        // populated playlist list; initial load / opening a playlist use their
-        // own centered spinners, so we avoid two wheels at once.
-        isRefreshing = uiState.isLoading && uiState.opened == null &&
-            uiState.playlists.isNotEmpty(),
+    val hasItems = opened != null && uiState.openedItems.isNotEmpty()
+    val config = BrowseConfig(
+        sections = listOf(
+            BrowseSection(refs = items, iconFor = { Icons.AutoMirrored.Filled.QueueMusic }),
+        ),
+        isLoading = uiState.isLoading,
+        error = uiState.errorText,
+        emptyText = if (opened != null) "This playlist is empty." else "No playlists.",
+        trackDetails = trackDetails,
+        coverArt = coverArt,
+        title = opened?.let { it.name ?: "Playlist" },
+        canGoUp = opened != null,
+        onUp = viewModel::closePlaylist,
         onRefresh = viewModel::refresh,
+        onAppendAll = if (hasItems) viewModel::addAllToQueue else null,
+        onReplaceAll = if (hasItems) viewModel::replaceQueueWithAll else null,
+        onEnter = viewModel::openPlaylist,
+        onTapTrack = viewModel::addItemToQueue,
+        onPlayNow = viewModel::playNow,
+        onPlayNext = viewModel::playNext,
+        onAddToPlaylist = { addToPlaylistFor = it },
+        onShowInfo = { ref -> trackDetails[ref.uri]?.let { infoTrack = it } },
+        onAddNavToQueue = viewModel::addToQueue,
+        onReplaceQueueWithNav = viewModel::replaceQueue,
+        onDeleteNav = { pendingDelete = it },
+        onRemoveTrack = { pendingRemove = it },
+        requestVisible = viewModel::requestForVisible,
+    )
+
+    BrowseScreen(
+        config = config,
+        levelKey = if (opened != null) 1 else 0,
+        message = uiState.message,
+        onConsumeMessage = viewModel::consumeMessage,
+        trackVertical = density.trackVertical,
+        navVertical = density.navVertical,
         modifier = modifier,
-    ) {
-        when {
-            uiState.isLoading && uiState.playlists.isEmpty() && uiState.opened == null -> {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-            uiState.errorText != null -> {
-                Text(
-                    text = uiState.errorText!!,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            uiState.opened != null -> {
-                OpenedPlaylist(
-                    title = uiState.opened?.name ?: "Playlist",
-                    items = uiState.openedItems,
-                    isLoading = uiState.isLoading,
-                    coverArt = coverArt,
-                    trackDetails = trackDetails,
-                    onRequestVisible = viewModel::requestForVisible,
-                    onBack = viewModel::closePlaylist,
-                    onAppendAll = viewModel::addAllToQueue,
-                    onReplaceAll = viewModel::replaceQueueWithAll,
-                    onAddItem = viewModel::addItemToQueue,
-                    onPlayNow = viewModel::playNow,
-                    onPlayNext = viewModel::playNext,
-                    onRemoveFromPlaylist = { pendingRemove = it },
-                    onAddToPlaylist = { addToPlaylistFor = it },
-                    onShowInfo = { infoTrack = it },
-                    trackVertical = density.trackVertical,
-                )
-            }
-            uiState.playlists.isEmpty() -> {
-                Text(
-                    text = "No playlists.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            else -> {
-                // One-at-a-time reveal controller for the root playlist list.
-                val listReveal = rememberRevealController()
-                LazyColumn(
-                    state = rootListState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    itemsIndexed(uiState.playlists, key = { i, it -> "$i:${it.uri}" }) { _, playlist ->
-                        PlaylistRow(
-                            playlist = playlist,
-                            controller = listReveal,
-                            onOpen = { viewModel.openPlaylist(playlist) },
-                            onAdd = { viewModel.addToQueue(playlist) },
-                            onReplace = { viewModel.replaceQueue(playlist) },
-                            onDelete = { pendingDelete = playlist },
-                            vertical = density.navVertical,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    )
 
     // Add-to-playlist picker for a swiped track (reuses the loaded playlists).
     addToPlaylistFor?.let { ref ->
@@ -238,198 +166,8 @@ fun PlaylistsContent(
         )
     }
 
-    co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog(
+    TrackInfoDialog(
         track = infoTrack,
         onDismiss = { infoTrack = null },
     )
 }
-
-/**
- * A playlist row. Per the app-wide rule, playlist-directed actions sit on the
- * LEFT (swipe right) and queue-directed actions on the RIGHT (swipe left):
- *   swipe right reveals DELETE playlist; swipe left reveals ADD to queue and
- *   REPLACE queue & play. You tap the revealed button to act, so a stray or
- *   long swipe never fires an action. Tap the row to open its tracks.
- */
-@Composable
-private fun PlaylistRow(
-    playlist: Ref,
-    controller: RevealController,
-    onOpen: () -> Unit,
-    onAdd: () -> Unit,
-    onReplace: () -> Unit,
-    onDelete: () -> Unit,
-    vertical: Int = 10,
-    modifier: Modifier = Modifier,
-) {
-    RevealRow(
-        rowKey = playlist.uri,
-        controller = controller,
-        modifier = modifier,
-        onClick = onOpen,
-        leftActions = listOf(
-            RevealAction(
-                icon = Icons.Filled.Delete,
-                label = "Delete playlist",
-                container = MaterialTheme.colorScheme.errorContainer,
-                content = MaterialTheme.colorScheme.onErrorContainer,
-                onAction = onDelete,
-            ),
-        ),
-        rightActions = listOf(
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                label = "Add to queue",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                onAction = onAdd,
-            ),
-            RevealAction(
-                icon = Icons.Filled.PlayArrow,
-                label = "Replace queue and play",
-                container = MaterialTheme.colorScheme.primaryContainer,
-                content = MaterialTheme.colorScheme.onPrimaryContainer,
-                onAction = onReplace,
-            ),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = vertical.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = playlist.name ?: playlist.uri,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/**
- * The opened-playlist view: a sticky header (back, title, Append, Replace) that
- * stays pinned while the track list scrolls beneath it.
- */
-@OptIn(FlowPreview::class)
-@Composable
-private fun OpenedPlaylist(
-    title: String,
-    items: List<Ref>,
-    isLoading: Boolean,
-    coverArt: Map<String, String?>,
-    trackDetails: Map<String, Track>,
-    onRequestVisible: (List<String>) -> Unit,
-    onBack: () -> Unit,
-    onAppendAll: () -> Unit,
-    onReplaceAll: () -> Unit,
-    onAddItem: (Ref) -> Unit,
-    onPlayNow: (Ref) -> Unit,
-    onPlayNext: (Ref) -> Unit,
-    onRemoveFromPlaylist: (Ref) -> Unit,
-    onAddToPlaylist: (Ref) -> Unit,
-    onShowInfo: (Track) -> Unit,
-    trackVertical: Int = 6,
-    modifier: Modifier = Modifier,
-) {
-    val revealController = rememberRevealController()
-    val listState = rememberLazyListState()
-
-    // For rows actually visible, lazily fetch cover art AND resolve full track
-    // details (artist/album/length). Names come from the Refs immediately, so
-    // the list renders at once and the rest fills in as you scroll. The
-    // ViewModel dedupes both, so re-visiting a row is cheap.
-    LaunchedEffect(listState, items) {
-        snapshotFlow {
-            // Item keys are prefixed ("$i:uri") to tolerate duplicate uris, so
-            // strip the leading "index:" to recover the raw uri. (uris contain
-            // colons, so split on the FIRST colon only.)
-            listState.layoutInfo.visibleItemsInfo
-                .mapNotNull { it.key as? String }
-                .map { it.substringAfter(':') }
-        }
-            // Coalesce scroll frames into one batched request per settled window.
-            .debounce(120)
-            .distinctUntilChanged()
-            .collect { visibleKeys ->
-                if (visibleKeys.isNotEmpty()) onRequestVisible(visibleKeys)
-            }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-    ) {
-        stickyHeader {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to playlists",
-                    )
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                val enabled = items.isNotEmpty()
-                // Append all to queue.
-                IconButton(onClick = onAppendAll, enabled = enabled) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                        contentDescription = "Append all to queue",
-                    )
-                }
-                // Replace queue with all and play.
-                IconButton(onClick = onReplaceAll, enabled = enabled) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Replace queue and play all",
-                    )
-                }
-            }
-        }
-        if (isLoading) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-        }
-        itemsIndexed(items, key = { i, it -> "$i:${it.uri}" }) { _, ref ->
-            TrackRow(
-                uri = ref.uri,
-                name = ref.name,
-                details = trackDetails[ref.uri],
-                coverArtUrl = coverArt[ref.uri],
-                controller = revealController,
-                onTap = { onAddItem(ref) },
-                onPlayNow = { onPlayNow(ref) },
-                onPlayNext = { onPlayNext(ref) },
-                onRemove = { onRemoveFromPlaylist(ref) },
-                onAddToPlaylist = { onAddToPlaylist(ref) },
-                onInfo = { trackDetails[ref.uri]?.let(onShowInfo) },
-                vertical = trackVertical,
-            )
-        }
-    }
-}
-

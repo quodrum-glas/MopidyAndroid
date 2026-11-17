@@ -24,7 +24,7 @@ data class BrowseSection(
  *  - navigation depth (Library is N-level, Search/Playlists are one level),
  *  - which sections the current level contains,
  *  - which actions are available (a null action hides its swipe button; only
- *    Playlists supplies [onRemoveTrack] / [onDeletePlaylist]).
+ *    Playlists supplies [onRemoveTrack] / [onDeleteNav]).
  *
  * A row is rendered as a track row when its [Ref.type] is "track", otherwise as
  * a navigable NavRow.
@@ -60,9 +60,13 @@ data class BrowseConfig(
     val onPlayNext: (Ref) -> Unit = {},
     val onAddToPlaylist: (Ref) -> Unit = {},
     val onShowInfo: (Ref) -> Unit = {},
-    // Mutating actions, only supplied by Playlists (null hides the button).
+    // Optional swipe actions on navigable rows (Playlists' playlist rows).
+    // A null callback hides its button; with none set the row is a plain tap row.
+    val onAddNavToQueue: ((Ref) -> Unit)? = null,
+    val onReplaceQueueWithNav: ((Ref) -> Unit)? = null,
+    val onDeleteNav: ((Ref) -> Unit)? = null,
+    // Remove a track from its container; only Playlists supplies it.
     val onRemoveTrack: ((Ref) -> Unit)? = null,
-    val onDeletePlaylist: ((Ref) -> Unit)? = null,
 
     // Lazy resolve request for the currently visible track uris.
     val requestVisible: (List<String>) -> Unit = {},
