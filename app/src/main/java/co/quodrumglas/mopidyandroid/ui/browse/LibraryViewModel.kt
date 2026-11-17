@@ -43,7 +43,7 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
     fun goUp() {
         if (stack.size <= 1) return
         stack.removeLast()
-        loadInto(stack.last().uri)
+        show(stack.last())
     }
 
     /**
@@ -55,37 +55,61 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
         val root = stack.first()
         stack.clear()
         stack.addLast(root)
-        loadInto(root.uri)
+        show(root)
     }
 
-    /** Reload the current folder (pull-to-refresh). */
-    fun refresh() = loadInto(stack.lastOrNull()?.uri)
+    /** Reload the current folder from the server (pull-to-refresh). */
+    fun refresh() {
+        val crumb = stack.lastOrNull() ?: return
+        // Keep the current items on screen while the reload runs.
+        _uiState.value = _uiState.value.copy(isLoading = true, errorText = null)
+        load(crumb)
+    }
 
     private fun browse(uri: String?, name: String, push: Boolean) {
         if (!push) stack.clear()
-        stack.addLast(Crumb(uri, name))
-        loadInto(uri)
+        val crumb = Crumb(uri, name)
+        stack.addLast(crumb)
+        show(crumb)
     }
 
-    private fun loadInto(uri: String?) {
-        _uiState.value = _uiState.value.copy(
-            title = stack.lastOrNull()?.name ?: "Library",
+    /**
+     * Show [crumb]'s folder: straight from the items it already holds (so going
+     * back never reloads), otherwise load it from the server.
+     */
+    private fun show(crumb: Crumb) {
+        val base = _uiState.value.copy(
+            title = crumb.name,
             canGoUp = stack.size > 1,
             depth = stack.size,
-            items = emptyList(),
-            isLoading = true,
             errorText = null,
         )
+        val items = crumb.items
+        if (items != null) {
+            _uiState.value = base.copy(items = items, isLoading = false)
+        } else {
+            _uiState.value = base.copy(items = emptyList(), isLoading = true)
+            load(crumb)
+        }
+    }
+
+    private fun load(crumb: Crumb) {
         viewModelScope.launch {
-            runCatching { repository.browseLibrary(uri) }
+            runCatching { repository.browseLibrary(crumb.uri) }
                 .onSuccess { refs ->
-                    _uiState.value = _uiState.value.copy(isLoading = false, items = refs)
+                    crumb.items = refs
+                    // Ignore a result for a folder the user has already left.
+                    if (stack.lastOrNull() === crumb) {
+                        _uiState.value = _uiState.value.copy(isLoading = false, items = refs)
+                    }
                 }
                 .onFailure { t ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        errorText = t.message ?: "Failed to browse",
-                    )
+                    if (stack.lastOrNull() === crumb) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorText = t.message ?: "Failed to browse",
+                        )
+                    }
                 }
         }
     }
@@ -120,8 +144,8 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
         _uiState.value = _uiState.value.copy(message = null)
     }
 
-    /** One level in the library navigation stack. */
-    private data class Crumb(val uri: String?, val name: String)
+    /** One level in the navigation stack, holding the items it has loaded. */
+    private class Crumb(val uri: String?, val name: String, var items: List<Ref>? = null)
 }
 
 /** Immutable snapshot of the Library browse view. */
