@@ -1,59 +1,29 @@
 package co.quodrumglas.mopidyandroid.ui.browse
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import co.quodrumglas.mopidyandroid.data.model.Track
 import androidx.lifecycle.viewmodel.compose.viewModel
+import co.quodrumglas.mopidyandroid.data.model.Ref
+import co.quodrumglas.mopidyandroid.data.model.Track
 import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
-import co.quodrumglas.mopidyandroid.ui.components.NavRow
-import co.quodrumglas.mopidyandroid.ui.components.navIconFor
-import co.quodrumglas.mopidyandroid.ui.components.TrackRow
-import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
+import co.quodrumglas.mopidyandroid.ui.components.BrowseConfig
+import co.quodrumglas.mopidyandroid.ui.components.BrowseScreen
+import co.quodrumglas.mopidyandroid.ui.components.BrowseSection
+import co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog
 
 /**
- * The Search results area: shows matching artists, albums and tracks after a
- * search. Tapping an album/artist drills into it (browse its uri) with a back
- * row returning to the results. Track rows are queue-style (tap = add,
- * swipe-left = play now, swipe-right = play next), with details/art lazy.
+ * The Search results area, rendered through the shared [BrowseScreen]. After a
+ * search it shows matching artists, albums and tracks; tapping an artist or
+ * album drills into it (one level, with a pinned back header) and back returns
+ * to the results exactly where they were left.
  */
-@OptIn(ExperimentalFoundationApi::class, FlowPreview::class)
 @Composable
 fun SearchResultsContent(
     viewModel: SearchViewModel,
@@ -66,204 +36,82 @@ fun SearchResultsContent(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
 
-    val revealController = rememberRevealController()
     var addToPlaylistFor by remember { mutableStateOf<Pair<String, String?>?>(null) }
-    // When non-null, the track-info dialog is shown for this track.
     var infoTrack by remember { mutableStateOf<Track?>(null) }
-
-    // System back closes an album/artist drill-down (back to results) before
-    // letting back bubble up to collapse Browse.
-    BackHandler(enabled = uiState.drillInto != null) { viewModel.closeDrill() }
     LaunchedEffect(Unit) { viewModel.loadPlaylists() }
 
-    val context = LocalContext.current
-    LaunchedEffect(uiState.message) {
-        uiState.message?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            viewModel.consumeMessage()
-        }
-    }
-
-    // Results and drill-down each keep their own scroll position so entering a
-    // drill always starts at the top, and scrolling within the drill (or
-    // backing out) never moves the results list underneath.
-    val resultsListState = rememberLazyListState()
-    val drillListState = rememberLazyListState()
+    // System back closes a drill-down (back to results) before letting back
+    // bubble up to collapse Browse.
     val inDrill = uiState.drillInto != null
-    val listState = if (inDrill) drillListState else resultsListState
+    BackHandler(enabled = inDrill) { viewModel.closeDrill() }
 
-    // Every time we enter a (new) drill target, snap the drill list to the top.
-    LaunchedEffect(uiState.drillInto) {
-        if (uiState.drillInto != null) drillListState.scrollToItem(0)
+    // Search hits already carry artist/album/length, so use them until the
+    // lazily resolved full details arrive.
+    val details = remember(uiState.tracks, trackDetails) {
+        uiState.tracks.associateBy { it.uri } + trackDetails
     }
 
-    // Lazy details/art for visible TRACK rows only (whether in results or a
-    // drill-down). Album/artist/directory keys are skipped.
-    LaunchedEffect(listState, uiState.tracks, uiState.drillItems, uiState.drillInto) {
-        val trackUris = buildSet {
-            uiState.tracks.forEach { add(it.uri) }
-            uiState.drillItems.filter { it.type == "track" }.forEach { add(it.uri) }
-        }
-        snapshotFlow {
-            // Item keys are prefixed ("type:index:uri") to tolerate duplicate
-            // uris, so drop the two leading "type:index:" segments to recover
-            // the raw uri. (uris contain colons, so only the first two colons
-            // are prefix.)
-            listState.layoutInfo.visibleItemsInfo
-                .mapNotNull { it.key as? String }
-                .map { it.substringAfter(':').substringAfter(':') }
-        }
-            // Coalesce scroll frames into one batched request per settled window.
-            .debounce(120)
-            .distinctUntilChanged()
-            .collect { keys ->
-                val visibleTracks = keys.filter { it in trackUris }
-                if (visibleTracks.isNotEmpty()) viewModel.requestForVisible(visibleTracks)
-            }
+    val sections = when {
+        inDrill -> listOf(BrowseSection(refs = uiState.drillItems))
+        // Show a plain spinner while a new search runs, not the stale results.
+        uiState.isLoading -> emptyList()
+        else -> listOf(
+            BrowseSection(
+                refs = uiState.artists.map { Ref(uri = it.uri.orEmpty(), name = it.name, type = "artist") },
+            ),
+            BrowseSection(
+                refs = uiState.albums.map { Ref(uri = it.uri.orEmpty(), name = it.name, type = "album") },
+            ),
+            BrowseSection(
+                refs = uiState.tracks.map { Ref(uri = it.uri, name = it.name, type = "track") },
+            ),
+        )
     }
-
-    Box(modifier = modifier) {
-        when {
-            uiState.isLoading -> {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-            uiState.errorText != null -> {
-                Text(
-                    text = uiState.errorText!!,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            uiState.drillInto != null -> {
-                // Drilled into an album/artist. The header (back + title +
-                // play actions) stays pinned above a scrolling list.
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = viewModel::closeDrill) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to results",
-                            )
-                        }
-                        Text(
-                            text = uiState.drillInto!!,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val hasTracks = uiState.drillItems.any { it.type == "track" }
-                        if (hasTracks) {
-                            IconButton(onClick = viewModel::appendDrillTracks) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                    contentDescription = "Append all tracks to queue",
-                                )
-                            }
-                            IconButton(onClick = viewModel::replaceWithDrillTracks) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "Replace queue and play all",
-                                )
-                            }
-                        }
-                    }
-                    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        itemsIndexed(uiState.drillItems, key = { i, it -> "drill:$i:${it.uri}" }) { _, ref ->
-                        if (ref.type == "track") {
-                            TrackRow(
-                                name = ref.name,
-                                uri = ref.uri,
-                                details = trackDetails[ref.uri],
-                                coverArtUrl = coverArt[ref.uri],
-                                controller = revealController,
-                                onTap = { viewModel.addUriToQueue(ref.uri, ref.name) },
-                                onPlayNow = { viewModel.playNow(ref.uri, ref.name) },
-                                onPlayNext = { viewModel.playNext(ref.uri, ref.name) },
-                                onAddToPlaylist = { addToPlaylistFor = ref.uri to ref.name },
-                                onInfo = { (trackDetails[ref.uri])?.let { infoTrack = it } },
-                                vertical = density.trackVertical,
-                            )
-                        } else {
-                            NavRow(
-                                name = ref.name ?: ref.uri,
-                                icon = navIconFor(ref.type),
-                                onClick = { viewModel.drillInto(ref.uri, ref.name ?: "…") },
-                                vertical = density.navVertical,
-                            )
-                        }
-                    }
-                    }
+    val hasDrillTracks = uiState.drillItems.any { it.type == "track" }
+    val config = BrowseConfig(
+        sections = sections,
+        isLoading = uiState.isLoading,
+        error = uiState.errorText,
+        emptyText = when {
+            inDrill -> "Nothing here"
+            !uiState.hasSearched -> "Type and search"
+            else -> "No results"
+        },
+        trackDetails = details,
+        coverArt = coverArt,
+        title = uiState.drillInto,
+        canGoUp = inDrill,
+        onUp = viewModel::closeDrill,
+        onAppendAll = if (hasDrillTracks) viewModel::appendDrillTracks else null,
+        onReplaceAll = if (hasDrillTracks) viewModel::replaceWithDrillTracks else null,
+        onEnter = { ref ->
+            if (ref.uri.isNotEmpty()) {
+                val fallback = when (ref.type) {
+                    "artist" -> "Artist"
+                    "album" -> "Album"
+                    else -> "…"
                 }
+                viewModel.drillInto(ref.uri, ref.name ?: fallback)
             }
-            !uiState.hasSearched -> {
-                Text(
-                    text = "Type and search",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            uiState.artists.isEmpty() && uiState.albums.isEmpty() && uiState.tracks.isEmpty() -> {
-                Text(
-                    text = "No results",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            else -> {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                    if (uiState.artists.isNotEmpty()) {
-                        itemsIndexed(uiState.artists, key = { i, it -> "artist:$i:" + (it.uri ?: it.name) }) { _, a ->
-                            NavRow(
-                                name = a.name ?: a.uri.orEmpty(),
-                                icon = Icons.Filled.Person,
-                                onClick = {
-                                    a.uri?.let { viewModel.drillInto(it, a.name ?: "Artist") }
-                                },
-                                vertical = density.navVertical,
-                            )
-                        }
-                    }
-                    if (uiState.albums.isNotEmpty()) {
-                        itemsIndexed(uiState.albums, key = { i, it -> "album:$i:" + (it.uri ?: it.name) }) { _, al ->
-                            NavRow(
-                                name = al.name ?: al.uri.orEmpty(),
-                                icon = Icons.Filled.Album,
-                                onClick = {
-                                    al.uri?.let { viewModel.drillInto(it, al.name ?: "Album") }
-                                },
-                                vertical = density.navVertical,
-                            )
-                        }
-                    }
-                    if (uiState.tracks.isNotEmpty()) {
-                        itemsIndexed(uiState.tracks, key = { i, it -> "track:$i:${it.uri}" }) { _, t ->
-                            TrackRow(
-                                name = t.name,
-                                uri = t.uri,
-                                details = trackDetails[t.uri] ?: t,
-                                coverArtUrl = coverArt[t.uri],
-                                controller = revealController,
-                                onTap = { viewModel.addUriToQueue(t.uri, t.name) },
-                                onPlayNow = { viewModel.playNow(t.uri, t.name) },
-                                onPlayNext = { viewModel.playNext(t.uri, t.name) },
-                                onAddToPlaylist = { addToPlaylistFor = t.uri to t.name },
-                                onInfo = { (trackDetails[t.uri] ?: t).let { infoTrack = it } },
-                                vertical = density.trackVertical,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+        },
+        onTapTrack = { viewModel.addUriToQueue(it.uri, it.name) },
+        onPlayNow = { viewModel.playNow(it.uri, it.name) },
+        onPlayNext = { viewModel.playNext(it.uri, it.name) },
+        onAddToPlaylist = { addToPlaylistFor = it.uri to it.name },
+        onShowInfo = { ref -> details[ref.uri]?.let { infoTrack = it } },
+        requestVisible = viewModel::requestForVisible,
+    )
+
+    BrowseScreen(
+        config = config,
+        levelKey = if (inDrill) 1 else 0,
+        contentKey = uiState.drillInto,
+        message = uiState.message,
+        onConsumeMessage = viewModel::consumeMessage,
+        trackVertical = density.trackVertical,
+        navVertical = density.navVertical,
+        modifier = modifier,
+    )
 
     addToPlaylistFor?.let { (uri, name) ->
         AddToPlaylistDialog(
@@ -280,10 +128,8 @@ fun SearchResultsContent(
         )
     }
 
-    co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog(
+    TrackInfoDialog(
         track = infoTrack,
         onDismiss = { infoTrack = null },
     )
 }
-
-

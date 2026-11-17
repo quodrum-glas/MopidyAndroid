@@ -49,7 +49,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  *
  * [levelKey] identifies the current navigation level: when it grows the list
  * snaps to the top (the parent's position is remembered), and when it shrinks
- * the parent's position is restored. [message] / [onConsumeMessage] drive the
+ * the parent's position is restored. [contentKey] covers content that is replaced
+ * without a level change (Search opening a drill from inside a drill): a new
+ * key snaps the list to the top. [message] / [onConsumeMessage] drive the
  * status toast.
  */
 @OptIn(FlowPreview::class)
@@ -62,6 +64,7 @@ fun BrowseScreen(
     trackVertical: Int,
     navVertical: Int,
     modifier: Modifier = Modifier,
+    contentKey: Any? = null,
 ) {
     val revealController = rememberRevealController()
     val listState = rememberLazyListState()
@@ -85,6 +88,11 @@ fun BrowseScreen(
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { lastScroll.value = it }
+    }
+    // New content at the same level (e.g. one drill replaced by another): start
+    // at the top. Level changes are handled by the effect below instead.
+    LaunchedEffect(contentKey) {
+        if (levelKey == prevLevel) listState.scrollToItem(0)
     }
     LaunchedEffect(levelKey) {
         when {
