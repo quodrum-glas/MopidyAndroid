@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,13 +111,63 @@ fun LibraryContent(
 
     val listState = rememberLazyListState()
 
+    // Scroll-position stack mirroring the folder navigation stack. A single list
+    // is reused across levels, so on descend we PUSH the parent's scroll and jump
+    // the child to the top; on go-up we POP and restore the parent where it was.
+    // The position we leave a child at is never saved (re-entering starts fresh).
+    val scrollStack = remember { mutableStateListOf<Pair<Int, Int>>() }
+    var prevDepth by remember { mutableStateOf(uiState.depth) }
+    // Pending restore target set when going up; applied once the parent folder's
+    // items have actually loaded so the scroll sticks.
+    var pendingRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    // Continuously remember the CURRENT level's live scroll position. We read
+    // this when descending, because enter() clears items in the same state
+    // update that bumps depth, so by the time the depth effect runs the list is
+    // already empty and would report 0.
+    val lastScroll = remember { mutableStateOf(0 to 0) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { lastScroll.value = it }
+    }
+
+    LaunchedEffect(uiState.depth) {
+        val newDepth = uiState.depth
+        when {
+            newDepth > prevDepth -> {
+                // Descending: remember where the parent was, then child at top.
+                scrollStack.add(lastScroll.value)
+                listState.scrollToItem(0)
+            }
+            newDepth < prevDepth -> {
+                // Going up: pop the parent's saved position and restore it after
+                // its items load (see the pendingRestore effect below).
+                pendingRestore = if (scrollStack.isNotEmpty()) scrollStack.removeAt(scrollStack.lastIndex) else 0 to 0
+            }
+        }
+        prevDepth = newDepth
+    }
+
+    // Apply a pending restore once the (parent) folder content is present.
+    LaunchedEffect(pendingRestore, uiState.items, uiState.isLoading) {
+        val target = pendingRestore ?: return@LaunchedEffect
+        if (uiState.isLoading || uiState.items.isEmpty()) return@LaunchedEffect
+        listState.scrollToItem(target.first, target.second)
+        pendingRestore = null
+    }
+
     // Resolve details + art for visible TRACK rows only, in one batched call
     // per window (directories excluded - lookup/get_images on a non-track uri
     // can hang the round-trip).
     LaunchedEffect(listState, uiState.items) {
         val trackUris = uiState.items.filter { it.type == "track" }.map { it.uri }.toSet()
         snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+            // Item keys are prefixed ("$i:uri") to tolerate duplicate uris, so
+            // strip the leading "index:" to recover the raw uri. (uris contain
+            // colons, so split on the FIRST colon only.)
+            listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { it.key as? String }
+                .map { it.substringAfter(':') }
         }
             // Coalesce scroll frames: wait for the scroll to settle, then fire
             // ONE batched request for the whole settled window (not per row).

@@ -84,6 +84,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _uiState.value = _uiState.value.copy(
             title = stack.lastOrNull()?.name ?: "Library",
             canGoUp = stack.size > 1,
+            depth = stack.size,
             items = emptyList(),
             isLoading = true,
             errorText = null,
@@ -184,6 +185,9 @@ data class LibraryUiState(
     val items: List<Ref> = emptyList(),
     val title: String = "Library",
     val canGoUp: Boolean = false,
+    // Depth in the navigation stack (1 = root). Bumps on every enter/goUp so
+    // the view can reset its scroll position to the top of a newly shown folder.
+    val depth: Int = 1,
     val isLoading: Boolean = false,
     val errorText: String? = null,
     val message: String? = null,

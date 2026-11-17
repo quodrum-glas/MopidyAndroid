@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -99,7 +100,18 @@ fun SearchResultsContent(
         }
     }
 
-    val listState = rememberLazyListState()
+    // Results and drill-down each keep their own scroll position so entering a
+    // drill always starts at the top, and scrolling within the drill (or
+    // backing out) never moves the results list underneath.
+    val resultsListState = rememberLazyListState()
+    val drillListState = rememberLazyListState()
+    val inDrill = uiState.drillInto != null
+    val listState = if (inDrill) drillListState else resultsListState
+
+    // Every time we enter a (new) drill target, snap the drill list to the top.
+    LaunchedEffect(uiState.drillInto) {
+        if (uiState.drillInto != null) drillListState.scrollToItem(0)
+    }
 
     // Lazy details/art for visible TRACK rows only (whether in results or a
     // drill-down). Album/artist/directory keys are skipped.
@@ -109,7 +121,13 @@ fun SearchResultsContent(
             uiState.drillItems.filter { it.type == "track" }.forEach { add(it.uri) }
         }
         snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+            // Item keys are prefixed ("type:index:uri") to tolerate duplicate
+            // uris, so drop the two leading "type:index:" segments to recover
+            // the raw uri. (uris contain colons, so only the first two colons
+            // are prefix.)
+            listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { it.key as? String }
+                .map { it.substringAfter(':').substringAfter(':') }
         }
             // Coalesce scroll frames into one batched request per settled window.
             .debounce(120)
@@ -133,46 +151,46 @@ fun SearchResultsContent(
                 )
             }
             uiState.drillInto != null -> {
-                // Drilled into an album/artist.
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = viewModel::closeDrill) {
+                // Drilled into an album/artist. The header (back + title +
+                // play actions) stays pinned above a scrolling list.
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = viewModel::closeDrill) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to results",
+                            )
+                        }
+                        Text(
+                            text = uiState.drillInto!!,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val hasTracks = uiState.drillItems.any { it.type == "track" }
+                        if (hasTracks) {
+                            IconButton(onClick = viewModel::appendDrillTracks) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back to results",
+                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = "Append all tracks to queue",
                                 )
                             }
-                            Text(
-                                text = uiState.drillInto!!,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val hasTracks = uiState.drillItems.any { it.type == "track" }
-                            if (hasTracks) {
-                                IconButton(onClick = viewModel::appendDrillTracks) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                        contentDescription = "Append all tracks to queue",
-                                    )
-                                }
-                                IconButton(onClick = viewModel::replaceWithDrillTracks) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "Replace queue and play all",
-                                    )
-                                }
+                            IconButton(onClick = viewModel::replaceWithDrillTracks) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Replace queue and play all",
+                                )
                             }
                         }
                     }
-                    itemsIndexed(uiState.drillItems, key = { i, it -> "drill:$i:${it.uri}" }) { _, ref ->
+                    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        itemsIndexed(uiState.drillItems, key = { i, it -> "drill:$i:${it.uri}" }) { _, ref ->
                         if (ref.type == "track") {
                             SearchTrackRow(
                                 name = ref.name,
@@ -195,6 +213,7 @@ fun SearchResultsContent(
                                 vertical = density.navVertical,
                             )
                         }
+                    }
                     }
                 }
             }
@@ -286,7 +305,8 @@ fun SearchResultsContent(
 private fun iconFor(type: String?): ImageVector = when (type) {
     "album" -> Icons.Filled.Album
     "artist" -> Icons.Filled.Person
-    else -> Icons.AutoMirrored.Filled.QueueMusic
+    "playlist" -> Icons.AutoMirrored.Filled.QueueMusic
+    else -> Icons.Filled.Folder
 }
 
 /** A tappable artist/album/navigable row. */

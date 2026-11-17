@@ -347,7 +347,12 @@ private fun OpenedPlaylist(
     // ViewModel dedupes both, so re-visiting a row is cheap.
     LaunchedEffect(listState, items) {
         snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+            // Item keys are prefixed ("$i:uri") to tolerate duplicate uris, so
+            // strip the leading "index:" to recover the raw uri. (uris contain
+            // colons, so split on the FIRST colon only.)
+            listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { it.key as? String }
+                .map { it.substringAfter(':') }
         }
             // Coalesce scroll frames into one batched request per settled window.
             .debounce(120)
