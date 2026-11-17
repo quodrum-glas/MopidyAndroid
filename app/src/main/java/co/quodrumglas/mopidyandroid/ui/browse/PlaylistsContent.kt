@@ -97,6 +97,10 @@ fun PlaylistsContent(
     // When non-null, the track-info dialog is shown for this track.
     var infoTrack by remember { mutableStateOf<Track?>(null) }
 
+    // Scroll state for the root playlist list, hoisted so it survives opening
+    // and closing a playlist - going back keeps the list where it was.
+    val rootListState = rememberLazyListState()
+
     // System back, when a playlist is open, returns to the playlist list
     // (rather than letting back propagate up to close Browse / the app).
     BackHandler(enabled = uiState.opened != null) {
@@ -164,6 +168,7 @@ fun PlaylistsContent(
                 // One-at-a-time reveal controller for the root playlist list.
                 val listReveal = rememberRevealController()
                 LazyColumn(
+                    state = rootListState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
