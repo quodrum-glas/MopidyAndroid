@@ -3,7 +3,6 @@ package co.quodrumglas.mopidyandroid.ui.browse
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +60,7 @@ import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
 import co.quodrumglas.mopidyandroid.ui.components.RevealAction
 import co.quodrumglas.mopidyandroid.ui.components.RevealController
 import co.quodrumglas.mopidyandroid.ui.components.RevealRow
+import co.quodrumglas.mopidyandroid.ui.components.TrackRow
 import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
 
 /**
@@ -192,13 +192,13 @@ fun SearchResultsContent(
                     LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                         itemsIndexed(uiState.drillItems, key = { i, it -> "drill:$i:${it.uri}" }) { _, ref ->
                         if (ref.type == "track") {
-                            SearchTrackRow(
+                            TrackRow(
                                 name = ref.name,
                                 uri = ref.uri,
                                 details = trackDetails[ref.uri],
                                 coverArtUrl = coverArt[ref.uri],
                                 controller = revealController,
-                                onTapAdd = { viewModel.addUriToQueue(ref.uri, ref.name) },
+                                onTap = { viewModel.addUriToQueue(ref.uri, ref.name) },
                                 onPlayNow = { viewModel.playNow(ref.uri, ref.name) },
                                 onPlayNext = { viewModel.playNext(ref.uri, ref.name) },
                                 onAddToPlaylist = { addToPlaylistFor = ref.uri to ref.name },
@@ -261,13 +261,13 @@ fun SearchResultsContent(
                     }
                     if (uiState.tracks.isNotEmpty()) {
                         itemsIndexed(uiState.tracks, key = { i, it -> "track:$i:${it.uri}" }) { _, t ->
-                            SearchTrackRow(
+                            TrackRow(
                                 name = t.name,
                                 uri = t.uri,
                                 details = trackDetails[t.uri] ?: t,
                                 coverArtUrl = coverArt[t.uri],
                                 controller = revealController,
-                                onTapAdd = { viewModel.addUriToQueue(t.uri, t.name) },
+                                onTap = { viewModel.addUriToQueue(t.uri, t.name) },
                                 onPlayNow = { viewModel.playNow(t.uri, t.name) },
                                 onPlayNext = { viewModel.playNext(t.uri, t.name) },
                                 onAddToPlaylist = { addToPlaylistFor = t.uri to t.name },
@@ -340,134 +340,3 @@ private fun NavRow(
     }
 }
 
-/** A queue-style track row for search results / drill-downs. */
-@Composable
-private fun SearchTrackRow(
-    name: String?,
-    uri: String,
-    details: Track?,
-    coverArtUrl: String?,
-    controller: RevealController,
-    onTapAdd: () -> Unit,
-    onPlayNow: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onInfo: () -> Unit,
-    vertical: Int = 6,
-    modifier: Modifier = Modifier,
-) {
-    RevealRow(
-        rowKey = uri,
-        controller = controller,
-        modifier = modifier,
-        onClick = onTapAdd,
-        onLongPress = onInfo,
-        leftActions = listOf(
-            RevealAction(
-                icon = Icons.Filled.LibraryAdd,
-                label = "Add to playlist",
-                container = MaterialTheme.colorScheme.tertiaryContainer,
-                content = MaterialTheme.colorScheme.onTertiaryContainer,
-                onAction = onAddToPlaylist,
-            ),
-        ),
-        rightActions = listOf(
-            RevealAction(
-                icon = Icons.Filled.PlayArrow,
-                label = "Play now",
-                container = MaterialTheme.colorScheme.primaryContainer,
-                content = MaterialTheme.colorScheme.onPrimaryContainer,
-                onAction = onPlayNow,
-            ),
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                label = "Play next",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                onAction = onPlayNext,
-            ),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = vertical.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onInfo),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (coverArtUrl != null) {
-                    AsyncImage(
-                        model = coverArtUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name?.ifBlank { null } ?: details?.name ?: uri,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val artist = details?.artists?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
-                if (artist.isNotBlank()) {
-                    Text(
-                        text = artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val album = details?.album?.name.orEmpty()
-                if (album.isNotBlank()) {
-                    Text(
-                        text = album,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            details?.length?.let { lengthMs ->
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = formatSearchTime(lengthMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-private fun formatSearchTime(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
-    }
-}

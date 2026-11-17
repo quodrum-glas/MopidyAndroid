@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +61,7 @@ import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
 import co.quodrumglas.mopidyandroid.ui.components.RevealAction
 import co.quodrumglas.mopidyandroid.ui.components.RevealController
 import co.quodrumglas.mopidyandroid.ui.components.RevealRow
+import co.quodrumglas.mopidyandroid.ui.components.TrackRow
 import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
 
 /**
@@ -256,12 +256,13 @@ fun LibraryContent(
             // with the index to keep it unique.
             itemsIndexed(uiState.items, key = { i, it -> "$i:${it.uri}" }) { _, ref ->
                 if (ref.type == "track") {
-                    LibraryTrackRow(
-                        ref = ref,
+                    TrackRow(
+                        uri = ref.uri,
+                        name = ref.name,
                         details = trackDetails[ref.uri],
                         coverArtUrl = coverArt[ref.uri],
                         controller = revealController,
-                        onTapAdd = { viewModel.addItemToQueue(ref) },
+                        onTap = { viewModel.addItemToQueue(ref) },
                         onPlayNow = { viewModel.playNow(ref) },
                         onPlayNext = { viewModel.playNext(ref) },
                         onAddToPlaylist = { addToPlaylistFor = ref },
@@ -333,138 +334,3 @@ private fun LibraryDirRow(
     }
 }
 
-/**
- * A track entry in the queue-row style. Tap = add to queue; swipe RIGHT = add
- * to playlist; swipe LEFT = play now / play next. Name shows from the Ref
- * immediately; artist / album / length fill in from [details] once resolved.
- */
-@Composable
-private fun LibraryTrackRow(
-    ref: Ref,
-    details: Track?,
-    coverArtUrl: String?,
-    controller: RevealController,
-    onTapAdd: () -> Unit,
-    onPlayNow: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onInfo: () -> Unit,
-    vertical: Int = 6,
-    modifier: Modifier = Modifier,
-) {
-    RevealRow(
-        rowKey = ref.uri,
-        controller = controller,
-        modifier = modifier,
-        onClick = onTapAdd,
-        onLongPress = onInfo,
-        leftActions = listOf(
-            RevealAction(
-                icon = Icons.Filled.LibraryAdd,
-                label = "Add to playlist",
-                container = MaterialTheme.colorScheme.tertiaryContainer,
-                content = MaterialTheme.colorScheme.onTertiaryContainer,
-                onAction = onAddToPlaylist,
-            ),
-        ),
-        rightActions = listOf(
-            RevealAction(
-                icon = Icons.Filled.PlayArrow,
-                label = "Play now",
-                container = MaterialTheme.colorScheme.primaryContainer,
-                content = MaterialTheme.colorScheme.onPrimaryContainer,
-                onAction = onPlayNow,
-            ),
-            RevealAction(
-                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                label = "Play next",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                onAction = onPlayNext,
-            ),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = vertical.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onInfo),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (coverArtUrl != null) {
-                    AsyncImage(
-                        model = coverArtUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = ref.name?.ifBlank { null } ?: details?.name ?: ref.uri,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val artist = details?.artists?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
-                if (artist.isNotBlank()) {
-                    Text(
-                        text = artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val album = details?.album?.name.orEmpty()
-                if (album.isNotBlank()) {
-                    Text(
-                        text = album,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            details?.length?.let { lengthMs ->
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = formatLibraryTime(lengthMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/** Format a millisecond duration as m:ss (or h:mm:ss for long tracks). */
-private fun formatLibraryTime(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
-    }
-}
