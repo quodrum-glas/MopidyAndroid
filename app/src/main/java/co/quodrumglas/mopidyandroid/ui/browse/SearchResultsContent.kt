@@ -3,24 +3,19 @@ package co.quodrumglas.mopidyandroid.ui.browse
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,7 +35,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.quodrumglas.mopidyandroid.data.model.Track
 import androidx.lifecycle.viewmodel.compose.viewModel
 import co.quodrumglas.mopidyandroid.ui.components.AddToPlaylistDialog
+import co.quodrumglas.mopidyandroid.ui.components.NavRow
+import co.quodrumglas.mopidyandroid.ui.components.navIconFor
 import co.quodrumglas.mopidyandroid.ui.components.TrackRow
 import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
 
@@ -196,7 +192,7 @@ fun SearchResultsContent(
                         } else {
                             NavRow(
                                 name = ref.name ?: ref.uri,
-                                icon = iconFor(ref.type),
+                                icon = navIconFor(ref.type),
                                 onClick = { viewModel.drillInto(ref.uri, ref.name ?: "…") },
                                 vertical = density.navVertical,
                             )
@@ -290,41 +286,4 @@ fun SearchResultsContent(
     )
 }
 
-private fun iconFor(type: String?): ImageVector = when (type) {
-    "album" -> Icons.Filled.Album
-    "artist" -> Icons.Filled.Person
-    "playlist" -> Icons.AutoMirrored.Filled.QueueMusic
-    else -> Icons.Filled.Folder
-}
-
-/** A tappable artist/album/navigable row. */
-@Composable
-private fun NavRow(
-    name: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    vertical: Int = 10,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = vertical.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(16.dp))
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
 
