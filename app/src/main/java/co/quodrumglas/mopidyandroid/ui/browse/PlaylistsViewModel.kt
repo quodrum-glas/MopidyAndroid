@@ -1,13 +1,7 @@
 package co.quodrumglas.mopidyandroid.ui.browse
 
 import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import co.quodrumglas.mopidyandroid.MopidyApp
-import co.quodrumglas.mopidyandroid.data.CoverArtCache
-import co.quodrumglas.mopidyandroid.data.MopidyRepository
-import co.quodrumglas.mopidyandroid.data.PlaybackActions
-import co.quodrumglas.mopidyandroid.data.TrackDetailsCache
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,19 +16,14 @@ import kotlinx.coroutines.launch
  * Playlist items arrive as lightweight Refs (names render instantly); details
  * and art fill in per visible row via the shared caches.
  */
-class PlaylistsViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val app = application as MopidyApp
-    private val repository: MopidyRepository = app.repository
-    private val coverArtCache: CoverArtCache = app.coverArtCache
-    private val trackDetailsCache: TrackDetailsCache = app.trackDetailsCache
-    private val actions: PlaybackActions = app.playbackActions
+class PlaylistsViewModel(application: Application) : BrowseViewModel(application) {
 
     private val _uiState = MutableStateFlow(PlaylistsUiState())
     val uiState: StateFlow<PlaylistsUiState> = _uiState.asStateFlow()
 
-    val coverArt: StateFlow<Map<String, String?>> = coverArtCache.images
-    val trackDetails get() = trackDetailsCache.details
+    override fun emitMessage(message: String) {
+        _uiState.value = _uiState.value.copy(message = message)
+    }
 
     init {
         loadPlaylists()
@@ -90,12 +79,6 @@ class PlaylistsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** Batched lazy resolve (details + art) for the visible track [uris]. */
-    fun requestForVisible(uris: List<String>) {
-        trackDetailsCache.requestFor(uris)
-        coverArtCache.requestFor(uris)
-    }
-
     /** Return from an opened playlist's tracks to the playlist list. */
     fun closePlaylist() {
         _uiState.value = _uiState.value.copy(opened = null, openedItems = emptyList())
@@ -129,45 +112,19 @@ class PlaylistsViewModel(application: Application) : AndroidViewModel(applicatio
 
     // --- Single-track actions (opened-playlist rows) ----------------------
 
-    fun addItemToQueue(item: Ref) = runAction("Failed to add track") {
-        actions.addToQueue(item.uri, item.name)
-    }
+    fun addItemToQueue(item: Ref) = queueUri(item.uri, item.name)
 
-    fun playNow(item: Ref) = runAction("Failed to play track") {
-        actions.playNow(item.uri, item.name)
-    }
+    fun playNow(item: Ref) = playUriNow(item.uri, item.name)
 
-    fun playNext(item: Ref) = runAction("Failed to queue track") {
-        actions.playNext(item.uri, item.name)
-    }
+    fun playNext(item: Ref) = playUriNext(item.uri, item.name)
 
-    fun addAllToQueue() {
-        val uris = _uiState.value.openedItems.map { it.uri }
-        if (uris.isEmpty()) return
-        runAction("Failed to add tracks") { actions.addAllToQueue(uris) }
-    }
+    fun addAllToQueue() = queueUris(_uiState.value.openedItems.map { it.uri })
 
-    fun replaceQueueWithAll() {
-        val uris = _uiState.value.openedItems.map { it.uri }
-        if (uris.isEmpty()) return
-        runAction("Failed to replace queue") { actions.replaceQueue(uris) }
-    }
+    fun replaceQueueWithAll() = replaceWithUris(_uiState.value.openedItems.map { it.uri })
 
-    fun addToExistingPlaylist(
-        playlistUri: String,
-        playlistName: String?,
-        trackUri: String,
-        trackName: String?,
-    ) = runAction("Failed to add to playlist") {
-        actions.addToPlaylist(playlistUri, playlistName, trackUri, trackName)
-    }
-
-    fun createPlaylistAndAdd(name: String, trackUri: String, trackName: String?) {
-        runAction("Failed to create playlist") {
-            actions.createPlaylistAndAdd(name, trackUri, trackName)
-        }
-        loadPlaylists()
-    }
+    /** Create a new playlist with one track, then reload the list. */
+    fun createPlaylistAndAdd(name: String, trackUri: String, trackName: String?) =
+        createPlaylistAndAdd(name, trackUri, trackName) { loadPlaylists() }
 
     /** Remove a track from the currently opened playlist, then reload it. */
     fun removeFromOpenedPlaylist(trackUri: String) {
@@ -201,16 +158,6 @@ class PlaylistsViewModel(application: Application) : AndroidViewModel(applicatio
                 val uris = repository.getPlaylistItems(playlist.uri).map { it.uri }
                 if (uris.isEmpty()) "Playlist is empty" else action(uris)
             }.fold(
-                onSuccess = { it },
-                onFailure = { if (repository.isHandledByReconnect()) null else (it.message ?: fallback) },
-            )
-            if (msg != null) _uiState.value = _uiState.value.copy(message = msg)
-        }
-    }
-
-    private fun runAction(fallback: String, block: suspend () -> String) {
-        viewModelScope.launch {
-            val msg = runCatching { block() }.fold(
                 onSuccess = { it },
                 onFailure = { if (repository.isHandledByReconnect()) null else (it.message ?: fallback) },
             )
