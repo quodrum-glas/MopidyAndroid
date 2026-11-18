@@ -91,7 +91,7 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
         val crumb = stack.lastOrNull() ?: return
         // Keep the current items on screen while the reload runs.
         _uiState.value = _uiState.value.copy(isLoading = true, errorText = null)
-        load(crumb)
+        load(crumb, serverRefresh = true)
     }
 
     private fun browse(uri: String?, name: String, push: Boolean) {
@@ -125,8 +125,14 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
         }
     }
 
-    private fun load(crumb: Crumb) {
+    /**
+     * Load [crumb]'s folder from the server. With [serverRefresh] (pull-to-
+     * refresh) the server is first asked to refresh its library for this folder,
+     * so backends that cache or index data return fresh results.
+     */
+    private fun load(crumb: Crumb, serverRefresh: Boolean = false) {
         viewModelScope.launch {
+            if (serverRefresh) repository.refreshLibrary(crumb.uri)
             runCatching { repository.browseLibrary(crumb.uri) }
                 .onSuccess { refs ->
                     crumb.items = refs

@@ -224,6 +224,25 @@ class MopidyRepository(val client: MopidyClient) {
     }
 
     /**
+     * Ask the server to refresh its library at [uri] (null = everything) via
+     * core.library.refresh, so a following browse sees fresh data. Backends that
+     * keep an index (e.g. local files) rescan; many do nothing. Failures are
+     * ignored on purpose: the caller reloads either way.
+     */
+    suspend fun refreshLibrary(uri: String?) {
+        val params = buildJsonObject {
+            if (uri == null) put("uri", JsonNull) else put("uri", uri)
+        }
+        try {
+            client.call("core.library.refresh", params)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Unsupported or failed on the server: not fatal.
+        }
+    }
+
+    /**
      * Search the library via core.library.search. [field] is the Mopidy query
      * field ("any", "artist", "album", "track_name"); [query] is the search
      * text. The server returns a SearchResult per backend; we merge their
