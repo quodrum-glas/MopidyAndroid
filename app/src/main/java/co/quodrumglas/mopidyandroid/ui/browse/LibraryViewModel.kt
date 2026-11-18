@@ -55,6 +55,12 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
         browse(uri = null, name = "Library", push = false)
     }
 
+    /** A different server has nothing in common with these folders: start at its root. */
+    override fun onServerChanged() {
+        _playlists.value = emptyList()
+        browse(uri = null, name = "Library", push = false)
+    }
+
     /** Enter a directory-like entry (directory / album / artist). */
     fun enter(ref: Ref) = browse(uri = ref.uri, name = ref.name ?: "…", push = true)
 

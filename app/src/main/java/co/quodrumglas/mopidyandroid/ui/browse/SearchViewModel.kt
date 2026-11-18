@@ -25,6 +25,12 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
         _uiState.value = _uiState.value.copy(message = message)
     }
 
+    /** Results from another server mean nothing here: back to an empty search. */
+    override fun onServerChanged() {
+        _uiState.value = SearchUiState()
+        _playlists.value = emptyList()
+    }
+
     /** Stored playlists for the add-to-playlist picker; loaded on demand. */
     private val _playlists = MutableStateFlow<List<Ref>>(emptyList())
     val playlists: StateFlow<List<Ref>> = _playlists.asStateFlow()

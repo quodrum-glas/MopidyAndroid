@@ -5,6 +5,7 @@ import co.quodrumglas.mopidyandroid.data.settings.ServerSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -37,6 +38,10 @@ class CoverArtCache(
     init {
         scope.launch {
             settingsRepository.activeServer.collect { activeServer = it }
+        }
+        // Art cached for one server is wrong for another; start clean.
+        scope.launch {
+            repository.serverEpoch.drop(1).collect { _images.value = emptyMap() }
         }
     }
 

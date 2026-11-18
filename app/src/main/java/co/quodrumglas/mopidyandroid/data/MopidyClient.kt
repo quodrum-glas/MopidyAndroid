@@ -124,6 +124,20 @@ class MopidyClient(
     /** Current socket status. UI observes this to show connected/error/etc. */
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    private val _serverEpoch = MutableStateFlow(0)
+
+    /**
+     * Goes up each time a connection opens to a different server than the last
+     * one we were connected to. It does not change on an automatic reconnect
+     * after a drop, or when reconnecting to the same server. Screens and caches
+     * reset when it changes so one server's content never shows under another.
+     */
+    val serverEpoch: StateFlow<Int> = _serverEpoch.asStateFlow()
+
+    /** The server URL behind the current [serverEpoch]. */
+    @Volatile
+    private var lastServerUrl: String? = null
+
     /**
      * Stream of server-pushed events. Buffered + replay=0: only live events are
      * delivered, late collectors don't get history. extraBufferCapacity keeps
@@ -277,6 +291,13 @@ class MopidyClient(
     private inner class Listener : WebSocketListener() {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            // Bump the epoch first so screens reset before anything reacts to
+            // Connected and draws the previous server's content.
+            val url = wsUrl
+            if (url != lastServerUrl) {
+                lastServerUrl = url
+                _serverEpoch.value += 1
+            }
             _connectionState.value = ConnectionState.Connected
         }
 

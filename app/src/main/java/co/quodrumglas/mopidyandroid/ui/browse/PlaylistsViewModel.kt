@@ -25,6 +25,12 @@ class PlaylistsViewModel(application: Application) : BrowseViewModel(application
         _uiState.value = _uiState.value.copy(message = message)
     }
 
+    /** Another server has its own playlists: drop these and load the new ones. */
+    override fun onServerChanged() {
+        _uiState.value = PlaylistsUiState()
+        loadPlaylists()
+    }
+
     init {
         loadPlaylists()
     }

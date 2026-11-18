@@ -9,6 +9,7 @@ import co.quodrumglas.mopidyandroid.data.MopidyRepository
 import co.quodrumglas.mopidyandroid.data.PlaybackActions
 import co.quodrumglas.mopidyandroid.data.TrackDetailsCache
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +40,18 @@ abstract class BrowseViewModel(application: Application) : AndroidViewModel(appl
     /** Shared app-wide caches (read straight through). */
     val coverArt: StateFlow<Map<String, String?>> = coverArtCache.images
     val trackDetails get() = trackDetailsCache.details
+
+    init {
+        // These view models outlive a server switch, so each one clears what it
+        // holds from the previous server. The first value is the current server
+        // and needs no reset.
+        viewModelScope.launch {
+            repository.serverEpoch.drop(1).collect { onServerChanged() }
+        }
+    }
+
+    /** Drop everything loaded from the previous server and start over. */
+    protected abstract fun onServerChanged()
 
     /** Batched lazy resolve (details + art) for the visible track [uris]. */
     fun requestForVisible(uris: List<String>) {

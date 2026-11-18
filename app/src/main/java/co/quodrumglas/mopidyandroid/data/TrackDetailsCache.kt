@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -25,6 +26,13 @@ class TrackDetailsCache(
     private val _details = MutableStateFlow<Map<String, Track>>(emptyMap())
     /** uri -> resolved Track. */
     val details: StateFlow<Map<String, Track>> = _details.asStateFlow()
+
+    init {
+        // Details cached for one server are wrong for another; start clean.
+        scope.launch {
+            repository.serverEpoch.drop(1).collect { _details.value = emptyMap() }
+        }
+    }
 
     /** Resolve details for the not-yet-known uris in [uris] in ONE lookup call. */
     fun requestFor(uris: List<String>) {

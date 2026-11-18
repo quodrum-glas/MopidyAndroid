@@ -38,6 +38,9 @@ class MopidyRepository(val client: MopidyClient) {
     /** Live socket status, surfaced straight from the client. */
     val connectionState: StateFlow<ConnectionState> get() = client.connectionState
 
+    /** Changes when we connect to a different server; see [MopidyClient.serverEpoch]. */
+    val serverEpoch: StateFlow<Int> get() = client.serverEpoch
+
     /**
      * True when the connection layer is already handling a drop (reconnecting
      * or not currently connected). Screens use this to SUPPRESS per-action
