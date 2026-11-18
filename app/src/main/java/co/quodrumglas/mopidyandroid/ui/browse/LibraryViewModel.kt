@@ -32,6 +32,25 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
     /** Navigation stack; last element is the current folder. */
     private val stack = ArrayDeque<Crumb>()
 
+    /**
+     * Folders the user has left, by uri, so re-entering one is instant and
+     * doesn't reload. First in, first out: once more than [MAX_LEFT_FOLDERS]
+     * are held, the one left longest ago is dropped. A folder is removed from
+     * here when re-entered (it is on the stack again), so this only ever holds
+     * folders that are not on the current path.
+     */
+    private val leftFolders = LinkedHashMap<String, List<Ref>>()
+
+    private fun remember(crumb: Crumb) {
+        val items = crumb.items ?: return
+        val key = crumb.uri.orEmpty()
+        leftFolders.remove(key) // re-insert at the newest position
+        leftFolders[key] = items
+        while (leftFolders.size > MAX_LEFT_FOLDERS) {
+            leftFolders.remove(leftFolders.keys.first())
+        }
+    }
+
     init {
         browse(uri = null, name = "Library", push = false)
     }
@@ -42,7 +61,7 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
     /** Go up one level. No-op at the root. */
     fun goUp() {
         if (stack.size <= 1) return
-        stack.removeLast()
+        remember(stack.removeLast())
         show(stack.last())
     }
 
@@ -53,6 +72,9 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
     fun goToRoot() {
         if (stack.size <= 1) return
         val root = stack.first()
+        // Remember the folders we are leaving, deepest last so the ones nearest
+        // the root are the oldest.
+        stack.drop(1).forEach(::remember)
         stack.clear()
         stack.addLast(root)
         show(root)
@@ -67,8 +89,12 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
     }
 
     private fun browse(uri: String?, name: String, push: Boolean) {
-        if (!push) stack.clear()
-        val crumb = Crumb(uri, name)
+        if (!push) {
+            stack.clear()
+            leftFolders.clear()
+        }
+        // Re-entering a folder we left reuses its items instead of reloading.
+        val crumb = Crumb(uri, name, leftFolders.remove(uri.orEmpty()))
         stack.addLast(crumb)
         show(crumb)
     }
@@ -146,6 +172,11 @@ class LibraryViewModel(application: Application) : BrowseViewModel(application) 
 
     /** One level in the navigation stack, holding the items it has loaded. */
     private class Crumb(val uri: String?, val name: String, var items: List<Ref>? = null)
+
+    private companion object {
+        /** How many left-behind folders to keep before dropping the oldest. */
+        const val MAX_LEFT_FOLDERS = 10
+    }
 }
 
 /** Immutable snapshot of the Library browse view. */
