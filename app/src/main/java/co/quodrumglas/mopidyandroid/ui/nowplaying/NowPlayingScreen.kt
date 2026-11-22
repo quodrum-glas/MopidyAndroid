@@ -289,6 +289,7 @@ fun NowPlayingScreen(
         co.quodrumglas.mopidyandroid.ui.components.TrackInfoDialog(
             track = infoTrack,
             onDismiss = { infoTrack = null },
+            streamTitle = uiState.streamTitle,
         )
     }
 }
