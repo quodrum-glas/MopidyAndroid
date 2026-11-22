@@ -111,6 +111,7 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
                             playbackState = PlaybackState.PAUSED,
                             positionMs = event.timePositionMs,
                         )
+                        resync()
                     }
                     is PlaybackEvent.TrackResumed -> {
                         // Resume from the server's position, then tick on.
@@ -155,9 +156,21 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Load the current track + playback state from the server. */
-    fun refresh() {
+    fun refresh() = load(showSpinner = true)
+
+    /**
+     * Re-read track, state, position and stream title from the server without
+     * the loading spinner. Used after pause/stop so what's shown is whatever
+     * Mopidy reports then (e.g. a stopped stream has no ICY title), not what we
+     * last had.
+     */
+    private fun resync() = load(showSpinner = false)
+
+    private fun load(showSpinner: Boolean) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorText = null)
+            if (showSpinner) {
+                _uiState.value = _uiState.value.copy(isLoading = true, errorText = null)
+            }
             runCatching {
                 // Pipeline these over the one socket: fire concurrently and
                 // await together rather than three serial round-trips.
@@ -182,12 +195,14 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
             }.onFailure { t ->
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    errorText = t.message ?: "Failed to load playback state",
+                    errorText = if (showSpinner) t.message ?: "Failed to load playback state" else _uiState.value.errorText,
                 )
             }
         }
-        refreshOptions()
-        refreshMixer()
+        if (showSpinner) {
+            refreshOptions()
+            refreshMixer()
+        }
     }
 
     /**
@@ -280,6 +295,9 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
             PlaybackState.STOPPED -> {
                 stopPositionTicker()
                 _uiState.value = _uiState.value.copy(positionMs = 0L)
+                // Show what Mopidy reports once stopped (stream title cleared,
+                // current track kept) rather than the last values we had.
+                resync()
             }
         }
     }
