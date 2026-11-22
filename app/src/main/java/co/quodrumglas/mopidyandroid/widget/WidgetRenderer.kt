@@ -26,9 +26,11 @@ object WidgetRenderer {
         val views = RemoteViews(context.packageName, R.layout.widget_playback)
 
         // --- Text ---
+        // A missing title means nothing is playing; an empty one is a live stream
+        // without an ICY title, which stays blank like on the Now Playing screen.
         val title = when {
             !snapshot.isConnected -> context.getString(R.string.widget_nothing_playing)
-            snapshot.title.isNullOrBlank() -> context.getString(R.string.widget_nothing_playing)
+            snapshot.title == null -> context.getString(R.string.widget_nothing_playing)
             else -> snapshot.title
         }
         views.setTextViewText(R.id.widget_title, title)

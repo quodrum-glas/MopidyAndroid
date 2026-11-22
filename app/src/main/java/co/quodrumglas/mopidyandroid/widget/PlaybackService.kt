@@ -21,6 +21,8 @@ import co.quodrumglas.mopidyandroid.MopidyApp
 import co.quodrumglas.mopidyandroid.R
 import co.quodrumglas.mopidyandroid.data.ConnectionState
 import co.quodrumglas.mopidyandroid.data.model.PlaybackEvent
+import co.quodrumglas.mopidyandroid.ui.nowplaying.isStream
+import co.quodrumglas.mopidyandroid.ui.nowplaying.nowPlayingLines
 import co.quodrumglas.mopidyandroid.data.model.PlaybackState
 import coil3.ImageLoader
 import coil3.request.ImageRequest
@@ -289,20 +291,17 @@ class PlaybackService : LifecycleService() {
         val coverUrl = track?.uri?.let { app.coverArtCache.images.value[it] }
 
         // A stream (no track length) carries its "now playing" text in the ICY
-        // stream title, not the track's name/artists (which are blank or just
-        // the station). Without this the OS card has no description and reads
-        // as "nothing playing". StreamTitleChanged events re-run this refresh,
-        // so the title stays current. For a stream we surface the ICY title as
-        // the primary line and the station name as the secondary, mirroring the
-        // in-app Now Playing screen: the station label (track.name) if present,
-        // otherwise the stream URI/address (track.name is often blank on radio).
-        val isStream = track != null && track.length == null
+        // stream title, not the track's name/artists. StreamTitleChanged events
+        // re-run this refresh, so the title stays current. The card has two
+        // lines: line 1 of the Now Playing screen, then lines 2 and 3 joined by
+        // " - " (see NowPlayingTitle.kt), so every surface agrees.
+        val isStream = track.isStream
         val streamTitle = if (isStream) {
             runCatching { repository.getStreamTitle() }.getOrNull()?.takeIf { it.isNotBlank() }
         } else {
             null
         }
-        val stationLabel = track?.name?.takeIf { it.isNotBlank() } ?: track?.uri
+        val lines = track.nowPlayingLines(streamTitle)
 
         val snapshot = PlaybackSnapshot(
             state = when (state) {
@@ -310,12 +309,10 @@ class PlaybackService : LifecycleService() {
                 PlaybackState.PAUSED -> PlaybackSnapshot.STATE_PAUSED
                 else -> PlaybackSnapshot.STATE_STOPPED
             },
-            title = streamTitle ?: track?.name,
-            artist = if (streamTitle != null) {
-                stationLabel
-            } else {
-                track?.artists?.mapNotNull { it.name }?.joinToString(", ")
-            },
+            // Null only when there is no track (read as "nothing playing"); a
+            // stream without ICY sends an empty title.
+            title = if (lines.nothingPlaying) null else lines.first,
+            artist = lines.secondary,
             coverUrl = coverUrl,
             random = random,
             repeatMode = if (!repeat) "off" else if (single) "one" else "all",

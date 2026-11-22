@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import co.quodrumglas.mopidyandroid.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.content.Context
@@ -406,19 +408,11 @@ private fun TrackInfo(
     modifier: Modifier = Modifier,
 ) {
     val track = tlTrack?.track
-    // The live stream title (radio), if any - the real "now playing".
-    val stream = streamTitle?.ifBlank { null }
-    val streaming = stream != null
-    val trackName = track?.name?.ifBlank { null }
-    // On a stream the embedded title is the real "now playing", so promote it
-    // to the headline and demote the track/stream name to a subtitle. Only show
-    // "Nothing playing" when there's genuinely nothing.
-    val headline = stream ?: trackName ?: "Nothing playing"
-    // Subtitle sources: when streaming, the track/stream name is the station
-    // label; otherwise fall back to artist.
-    val artist = track?.artists?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
-    val album = track?.album?.name.orEmpty()
-    val subtitle = if (streaming) (trackName ?: track?.uri.orEmpty()) else artist
+    // Three lines from the shared rule (see NowPlayingTitle.kt): track/artists/
+    // album for a regular track, ICY title/station name/location for a stream.
+    val streaming = track.isStream
+    val lines = track.nowPlayingLines(streamTitle)
+    val headline = if (lines.nothingPlaying) stringResource(R.string.widget_nothing_playing) else lines.first
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -426,29 +420,31 @@ private fun TrackInfo(
     ) {
         // Title / artist / album, left-aligned, taking the available width.
         Column(modifier = Modifier.weight(1f)) {
+            // Always drawn, even when blank (a stream without ICY), so the lines
+            // below don't jump when a title arrives.
             Text(
                 text = headline,
                 style = MaterialTheme.typography.headlineSmall,
                 color = if (streaming) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
+                minLines = 1,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle.isNotBlank()) {
+            if (lines.second.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = subtitle,
+                    text = lines.second,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // Album only matters for a regular track, not a stream.
-            if (!streaming && album.isNotBlank()) {
+            if (lines.third.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = album,
+                    text = lines.third,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

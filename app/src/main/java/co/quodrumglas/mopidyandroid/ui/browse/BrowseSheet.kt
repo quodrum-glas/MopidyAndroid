@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,7 @@ import co.quodrumglas.mopidyandroid.data.ConnectionState
 import co.quodrumglas.mopidyandroid.MopidyApp
 import co.quodrumglas.mopidyandroid.data.settings.ListDensity
 import co.quodrumglas.mopidyandroid.ui.nowplaying.NowPlayingViewModel
+import co.quodrumglas.mopidyandroid.ui.nowplaying.nowPlayingLines
 
 /**
  * The four views the browse screen can show, chosen via the bottom icon menu.
@@ -214,6 +216,7 @@ fun BrowseScreen(
             // play/pause and next as plain tappable icons. Tap the bar to return.
             NowPlayingBar(
                 tlTrack = nowPlaying.tlTrack,
+                streamTitle = nowPlaying.streamTitle,
                 coverArtUrl = nowPlaying.coverArtUrl,
                 isPlaying = nowPlaying.playbackState == PlaybackState.PLAYING,
                 onPlayPause = nowPlayingViewModel::onPlayPause,
@@ -510,6 +513,7 @@ private fun SettingsView(
 @Composable
 private fun NowPlayingBar(
     tlTrack: co.quodrumglas.mopidyandroid.data.model.TlTrack?,
+    streamTitle: String?,
     coverArtUrl: String?,
     isPlaying: Boolean,
     onPlayPause: () -> Unit,
@@ -518,8 +522,14 @@ private fun NowPlayingBar(
     modifier: Modifier = Modifier,
 ) {
     val track = tlTrack?.track
-    val title = track?.name?.ifBlank { null } ?: track?.uri ?: "Nothing playing"
-    val artist = track?.artists?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
+    // Two lines from the shared rule: line 1, then lines 2 and 3 joined.
+    val lines = track.nowPlayingLines(streamTitle)
+    val title = if (lines.nothingPlaying) {
+        stringResource(co.quodrumglas.mopidyandroid.R.string.widget_nothing_playing)
+    } else {
+        lines.first
+    }
+    val artist = lines.secondary
 
     Row(
         modifier = modifier
