@@ -20,11 +20,37 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The release key lives outside the repo: its path, alias and passwords come
+    // from ~/.gradle/gradle.properties. Without them the release build is simply
+    // left unsigned, so a fresh clone still builds.
+    val signingStoreFile = providers.gradleProperty("APPTRAFFICTAG_STORE_FILE").orNull
+    val signingStorePassword = providers.gradleProperty("APPTRAFFICTAG_STORE_PASSWORD").orNull
+    val signingKeyAlias = providers.gradleProperty("APPTRAFFICTAG_KEY_ALIAS").orNull
+    val signingKeyPassword = providers.gradleProperty("APPTRAFFICTAG_KEY_PASSWORD").orNull
+    val canSignRelease = !signingStoreFile.isNullOrBlank() &&
+        !signingStorePassword.isNullOrBlank() &&
+        !signingKeyAlias.isNullOrBlank() &&
+        !signingKeyPassword.isNullOrBlank()
+
+    signingConfigs {
+        if (canSignRelease) {
+            create("release") {
+                storeFile = file(signingStoreFile)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+            }
+            if (canSignRelease) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
