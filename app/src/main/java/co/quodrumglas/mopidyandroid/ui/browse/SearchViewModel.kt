@@ -7,8 +7,11 @@ import co.quodrumglas.mopidyandroid.data.model.Artist
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import co.quodrumglas.mopidyandroid.data.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -29,6 +32,42 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
     override fun onServerChanged() {
         _uiState.value = SearchUiState()
         _playlists.value = emptyList()
+        _availableSchemes.value = emptyList()
+        loadSchemes()
+    }
+
+    private val settings = app.settingsRepository
+
+    /** URI schemes of the backends on the connected server; empty until loaded. */
+    private val _availableSchemes = MutableStateFlow<List<String>>(emptyList())
+    val availableSchemes: StateFlow<List<String>> = _availableSchemes.asStateFlow()
+
+    /** The schemes searches are limited to; null means every backend. */
+    val selectedSchemes: StateFlow<Set<String>?> = settings.searchSchemes.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
+    init {
+        loadSchemes()
+    }
+
+    /** Ask the server which backends it has. Safe to call again (e.g. after connecting). */
+    fun loadSchemes() {
+        viewModelScope.launch {
+            runCatching { repository.getUriSchemes() }
+                .onSuccess { schemes ->
+                    _availableSchemes.value = schemes.filterNot { it in NON_SEARCHABLE_SCHEMES }.sorted()
+                }
+        }
+    }
+
+    /** Persist the scheme selection; null (or every scheme ticked) searches all backends. */
+    fun setSelectedSchemes(schemes: Set<String>?) {
+        val all = _availableSchemes.value.toSet()
+        val value = if (schemes == null || (all.isNotEmpty() && schemes.containsAll(all))) null else schemes
+        viewModelScope.launch { settings.setSearchSchemes(value) }
     }
 
     /** Stored playlists for the add-to-playlist picker; loaded on demand. */
@@ -45,7 +84,14 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
             drillItems = emptyList(),
         )
         viewModelScope.launch {
-            runCatching { repository.searchLibrary(field, query.trim()) }
+            runCatching {
+                // Saved schemes may belong to another server; keep only ones this
+                // server has, and fall back to all backends if none are left.
+                val chosen = settings.searchSchemes.first().orEmpty()
+                val available = _availableSchemes.value.toSet()
+                val effective = if (available.isEmpty()) chosen else chosen.intersect(available)
+                repository.searchLibrary(field, query.trim(), effective)
+            }
                 .onSuccess { res ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
@@ -118,6 +164,18 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
 
     fun consumeMessage() {
         _uiState.value = _uiState.value.copy(message = null)
+    }
+
+    private companion object {
+        /**
+         * Schemes of the backends bundled with Mopidy itself, none of which
+         * implement library search: file (browse/lookup), m3u (playlists) and
+         * stream (lookup). Every other scheme is assumed to come from a plugin
+         * that does support search.
+         */
+        val NON_SEARCHABLE_SCHEMES = setOf(
+            "file", "m3u", "http", "https", "mms", "rtmp", "rtmps", "rtsp",
+        )
     }
 }
 

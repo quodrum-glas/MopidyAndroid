@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -102,6 +103,7 @@ class ServerSettingsRepository(private val context: Context) {
         val ACTIVE_ID = stringPreferencesKey("active_id")
         val REQUEST_TIMEOUT_MS = longPreferencesKey("request_timeout_ms")
         val LIST_DENSITY = intPreferencesKey("list_density")
+        val SEARCH_SCHEMES = stringSetPreferencesKey("search_schemes")
     }
 
     /** The saved servers, re-emitted on every change. */
@@ -145,6 +147,22 @@ class ServerSettingsRepository(private val context: Context) {
     /** Set the list density. */
     suspend fun setListDensity(density: ListDensity) {
         context.dataStore.edit { prefs -> prefs[Keys.LIST_DENSITY] = density.ordinal }
+    }
+
+    /**
+     * The URI schemes (e.g. "local", "spotify") that searches are limited to,
+     * or null when the user never chose, meaning every backend is searched.
+     */
+    val searchSchemes: Flow<Set<String>?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SEARCH_SCHEMES]
+    }
+
+    /** Limit searches to [schemes]; null goes back to searching every backend. */
+    suspend fun setSearchSchemes(schemes: Set<String>?) {
+        context.dataStore.edit { prefs ->
+            if (schemes == null) prefs.remove(Keys.SEARCH_SCHEMES)
+            else prefs[Keys.SEARCH_SCHEMES] = schemes
+        }
     }
 
     /**

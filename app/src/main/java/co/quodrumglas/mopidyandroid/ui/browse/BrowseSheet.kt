@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.FormatLineSpacing
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -41,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -241,6 +244,12 @@ private fun SearchView(
     searchViewModel: SearchViewModel = viewModel(),
 ) {
     var scopeMenuOpen by remember { mutableStateOf(false) }
+    var schemeMenuOpen by remember { mutableStateOf(false) }
+    val availableSchemes by searchViewModel.availableSchemes.collectAsStateWithLifecycle()
+    val selectedSchemes by searchViewModel.selectedSchemes.collectAsStateWithLifecycle()
+    // null means every backend; the menu shows that as all boxes ticked.
+    val checkedSchemes = selectedSchemes ?: availableSchemes.toSet()
+    LaunchedEffect(Unit) { searchViewModel.loadSchemes() }
     val keyboard = LocalSoftwareKeyboardController.current
     fun submit() {
         if (query.isNotBlank()) {
@@ -295,7 +304,7 @@ private fun SearchView(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 12.dp),
+                        .padding(end = 4.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (query.isEmpty()) {
@@ -317,6 +326,45 @@ private fun SearchView(
                         keyboardActions = KeyboardActions(onSearch = { submit() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+                Box {
+                    IconButton(onClick = {
+                        searchViewModel.loadSchemes()
+                        schemeMenuOpen = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.FilterList,
+                            contentDescription = "Search sources",
+                            tint = if (selectedSchemes != null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = schemeMenuOpen,
+                        onDismissRequest = { schemeMenuOpen = false },
+                    ) {
+                        if (availableSchemes.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("No sources available") },
+                                onClick = { schemeMenuOpen = false },
+                                enabled = false,
+                            )
+                        }
+                        availableSchemes.forEach { scheme ->
+                            val checked = scheme in checkedSchemes
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Checkbox(checked = checked, onCheckedChange = null)
+                                },
+                                text = { Text(scheme) },
+                                onClick = {
+                                    val next = if (checked) checkedSchemes - scheme else checkedSchemes + scheme
+                                    // Unticking everything would search nothing; keep at least one.
+                                    if (next.isNotEmpty()) searchViewModel.setSelectedSchemes(next)
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -243,16 +243,34 @@ class MopidyRepository(val client: MopidyClient) {
     }
 
     /**
+     * The URI schemes of the backends installed on the server, via
+     * core.get_uri_schemes (e.g. "local", "spotify", "file"). Empty on error.
+     */
+    suspend fun getUriSchemes(): List<String> {
+        val result = client.call("core.get_uri_schemes")
+        return runCatching { client.decode<List<String>>(result) }.getOrDefault(emptyList())
+    }
+
+    /**
      * Search the library via core.library.search. [field] is the Mopidy query
      * field ("any", "artist", "album", "track_name"); [query] is the search
-     * text. The server returns a SearchResult per backend; we merge their
+     * text. [schemes], when non-empty, limits the search to those backends:
+     * core.library.search takes URI roots, so each scheme is sent as "scheme:".
+     * The server returns a SearchResult per backend; we merge their
      * tracks/albums/artists into one [SearchResults]. Empty on error.
      */
-    suspend fun searchLibrary(field: String, query: String): SearchResults {
+    suspend fun searchLibrary(
+        field: String,
+        query: String,
+        schemes: Set<String> = emptySet(),
+    ): SearchResults {
         val params = buildJsonObject {
             put("query", buildJsonObject {
                 put(field, buildJsonArray { add(query) })
             })
+            if (schemes.isNotEmpty()) {
+                put("uris", buildJsonArray { schemes.sorted().forEach { add("$it:") } })
+            }
         }
         val result = client.call("core.library.search", params)
         val perBackend = runCatching {
