@@ -1,5 +1,6 @@
 package co.quodrumglas.mopidyandroid.ui.components
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import co.quodrumglas.mopidyandroid.data.model.Track
@@ -52,6 +53,8 @@ data class BrowseConfig(
     // Append / replace the current level's tracks, when it has any.
     val onAppendAll: (() -> Unit)? = null,
     val onReplaceAll: (() -> Unit)? = null,
+    // Extra buttons at the right end of the header (Playlists' source filter).
+    val headerActions: @Composable () -> Unit = {},
 
     // --- row interactions ---
     val onEnter: (Ref) -> Unit = {},

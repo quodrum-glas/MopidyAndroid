@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.lifecycle.viewModelScope
 import co.quodrumglas.mopidyandroid.data.model.Ref
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -28,11 +30,41 @@ class PlaylistsViewModel(application: Application) : BrowseViewModel(application
     /** Another server has its own playlists: drop these and load the new ones. */
     override fun onServerChanged() {
         _uiState.value = PlaylistsUiState()
+        _availableSchemes.value = emptyList()
         loadPlaylists()
+        loadSchemes()
+    }
+
+    private val settings = app.settingsRepository
+
+    /** URI schemes of the server's playlist backends; empty until loaded or unsupported. */
+    private val _availableSchemes = MutableStateFlow<List<String>>(emptyList())
+    val availableSchemes: StateFlow<List<String>> = _availableSchemes.asStateFlow()
+
+    /** The schemes the list is limited to; null means every backend. */
+    val selectedSchemes: StateFlow<Set<String>?> = settings.playlistSchemes.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
+    /** Ask the server which backends provide playlists. */
+    fun loadSchemes() {
+        viewModelScope.launch {
+            runCatching { repository.getPlaylistUriSchemes() }
+                .onSuccess { _availableSchemes.value = it.sorted() }
+        }
+    }
+
+    /** Persist the scheme selection; null (or every scheme ticked) shows all backends. */
+    fun setSelectedSchemes(schemes: Set<String>?, available: Set<String>) {
+        val value = if (schemes == null || (available.isNotEmpty() && schemes.containsAll(available))) null else schemes
+        viewModelScope.launch { settings.setPlaylistSchemes(value) }
     }
 
     init {
         loadPlaylists()
+        loadSchemes()
     }
 
     /** Pull-to-refresh: reload the opened playlist if one is open, else the list. */

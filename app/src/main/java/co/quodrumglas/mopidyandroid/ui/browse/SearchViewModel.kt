@@ -74,9 +74,15 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
     private val _playlists = MutableStateFlow<List<Ref>>(emptyList())
     val playlists: StateFlow<List<Ref>> = _playlists.asStateFlow()
 
-    /** Run a search for [query] under the Mopidy [field] (any/artist/album/track_name). */
-    fun search(field: String, query: String) {
-        if (query.isBlank()) return
+    /**
+     * Run a search from the form's rows, given as (Mopidy field, text) pairs.
+     * Blank texts are skipped and texts for the same field are combined.
+     */
+    fun search(rows: List<Pair<String, String>>) {
+        val query = rows
+            .filter { it.second.isNotBlank() }
+            .groupBy({ it.first }, { it.second.trim() })
+        if (query.isEmpty()) return
         _uiState.value = _uiState.value.copy(
             isLoading = true,
             errorText = null,
@@ -90,7 +96,7 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
                 val chosen = settings.searchSchemes.first().orEmpty()
                 val available = _availableSchemes.value.toSet()
                 val effective = if (available.isEmpty()) chosen else chosen.intersect(available)
-                repository.searchLibrary(field, query.trim(), effective)
+                repository.searchLibrary(query, effective)
             }
                 .onSuccess { res ->
                     _uiState.value = _uiState.value.copy(

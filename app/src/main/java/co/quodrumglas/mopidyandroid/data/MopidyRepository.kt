@@ -252,21 +252,22 @@ class MopidyRepository(val client: MopidyClient) {
     }
 
     /**
-     * Search the library via core.library.search. [field] is the Mopidy query
-     * field ("any", "artist", "album", "track_name"); [query] is the search
-     * text. [schemes], when non-empty, limits the search to those backends:
+     * Search the library via core.library.search. [query] maps each Mopidy
+     * query field ("any", "artist", "album", "track_name", ...) to the texts
+     * to match; Mopidy requires every field and value to match. [schemes], when non-empty, limits the search to those backends:
      * core.library.search takes URI roots, so each scheme is sent as "scheme:".
      * The server returns a SearchResult per backend; we merge their
      * tracks/albums/artists into one [SearchResults]. Empty on error.
      */
     suspend fun searchLibrary(
-        field: String,
-        query: String,
+        query: Map<String, List<String>>,
         schemes: Set<String> = emptySet(),
     ): SearchResults {
         val params = buildJsonObject {
             put("query", buildJsonObject {
-                put(field, buildJsonArray { add(query) })
+                query.forEach { (field, values) ->
+                    put(field, buildJsonArray { values.forEach { add(it) } })
+                }
             })
             if (schemes.isNotEmpty()) {
                 put("uris", buildJsonArray { schemes.sorted().forEach { add("$it:") } })
@@ -502,6 +503,22 @@ class MopidyRepository(val client: MopidyClient) {
     suspend fun getPlaylists(): List<Ref> {
         val result = client.call("core.playlists.as_list")
         return runCatching { client.decode<List<Ref>>(result) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * The URI schemes of the backends that provide playlists, via
+     * core.playlists.get_uri_schemes (Mopidy 2.0+). Empty when the server does
+     * not support the call or it fails.
+     */
+    suspend fun getPlaylistUriSchemes(): List<String> {
+        val result = try {
+            client.call("core.playlists.get_uri_schemes")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return runCatching { client.decode<List<String>>(result) }.getOrDefault(emptyList())
     }
 
     /**

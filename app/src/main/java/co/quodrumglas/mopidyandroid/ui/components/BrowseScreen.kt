@@ -254,6 +254,7 @@ private fun BrowseHeader(config: BrowseConfig) {
                 )
             }
         }
+        config.headerActions()
     }
 }
 

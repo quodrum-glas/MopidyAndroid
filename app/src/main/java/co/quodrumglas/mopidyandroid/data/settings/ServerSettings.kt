@@ -104,6 +104,7 @@ class ServerSettingsRepository(private val context: Context) {
         val REQUEST_TIMEOUT_MS = longPreferencesKey("request_timeout_ms")
         val LIST_DENSITY = intPreferencesKey("list_density")
         val SEARCH_SCHEMES = stringSetPreferencesKey("search_schemes")
+        val PLAYLIST_SCHEMES = stringSetPreferencesKey("playlist_schemes")
     }
 
     /** The saved servers, re-emitted on every change. */
@@ -162,6 +163,22 @@ class ServerSettingsRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             if (schemes == null) prefs.remove(Keys.SEARCH_SCHEMES)
             else prefs[Keys.SEARCH_SCHEMES] = schemes
+        }
+    }
+
+    /**
+     * The URI schemes whose playlists the Playlists tab shows, or null when the
+     * user never chose, meaning every backend.
+     */
+    val playlistSchemes: Flow<Set<String>?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.PLAYLIST_SCHEMES]
+    }
+
+    /** Limit the Playlists tab to [schemes]; null goes back to showing every backend. */
+    suspend fun setPlaylistSchemes(schemes: Set<String>?) {
+        context.dataStore.edit { prefs ->
+            if (schemes == null) prefs.remove(Keys.PLAYLIST_SCHEMES)
+            else prefs[Keys.PLAYLIST_SCHEMES] = schemes
         }
     }
 

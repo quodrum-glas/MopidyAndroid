@@ -1,10 +1,10 @@
 package co.quodrumglas.mopidyandroid.ui.browse
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,24 +16,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.AllOut
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.CommentBank
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FormatLineSpacing
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonPin
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -45,19 +58,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -65,13 +77,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil3.compose.AsyncImage
-import co.quodrumglas.mopidyandroid.data.model.PlaybackState
-import co.quodrumglas.mopidyandroid.data.ConnectionState
 import co.quodrumglas.mopidyandroid.MopidyApp
+import co.quodrumglas.mopidyandroid.data.ConnectionState
+import co.quodrumglas.mopidyandroid.data.model.PlaybackState
 import co.quodrumglas.mopidyandroid.data.settings.ListDensity
 import co.quodrumglas.mopidyandroid.ui.nowplaying.NowPlayingViewModel
 import co.quodrumglas.mopidyandroid.ui.nowplaying.nowPlayingLines
+import coil3.compose.AsyncImage
 
 /**
  * The four views the browse screen can show, chosen via the bottom icon menu.
@@ -79,23 +91,41 @@ import co.quodrumglas.mopidyandroid.ui.nowplaying.nowPlayingLines
 enum class BrowseTab { SEARCH, LIBRARY, PLAYLISTS, SETTINGS }
 
 /**
- * The scope a search runs against, chosen from the icon dropdown in the search
- * field. Maps onto Mopidy's search fields in Stage 4:
- *   ARTIST -> "artist", ALBUM -> "album", TRACK -> "track_name", ALL -> "any".
- * Each carries the icon shown in the dropdown and a label used only for the
- * accessibility content description.
+ * A field a search row can match, covering every field core.library.search
+ * accepts, apart from the URI and MusicBrainz ID fields, which are left out.
  */
 enum class SearchScope(
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val label: String,
     /** The Mopidy core.library.search query field this scope maps to. */
     val field: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
 ) {
-    ARTIST(Icons.Filled.Person, "Artist", "artist"),
-    ALBUM(Icons.Filled.Album, "Album", "album"),
-    TRACK(Icons.Filled.MusicNote, "Track", "track_name"),
-    ALL(Icons.Filled.SelectAll, "All", "any"),
+    ALL("All", "any", Icons.Filled.AllOut),
+    TRACK("Track", "track_name", Icons.Filled.Audiotrack),
+    ARTIST("Artist", "artist", Icons.Filled.Person),
+    ALBUM("Album", "album", Icons.Filled.Album),
+    ALBUM_ARTIST("Album artist", "albumartist", Icons.Filled.PersonPin),
+    COMPOSER("Composer", "composer", Icons.Filled.Edit),
+    PERFORMER("Performer", "performer", Icons.Filled.PersonSearch),
+    GENRE("Genre", "genre", Icons.Filled.Hearing),
+    DATE("Date", "date", Icons.Filled.CalendarMonth),
+    COMMENT("Comment", "comment", Icons.Filled.CommentBank),
+    TRACK_NO("Track number", "track_no", Icons.Filled.Numbers),
+    DISC_NO("Disc number", "disc_no", Icons.Filled.Numbers),
 }
+
+/** One row of the search form: a field and the text to match in it. */
+data class SearchRow(val scope: SearchScope = SearchScope.ALL, val text: String = "")
+
+/** Keeps the search rows across tab switches and process death. */
+private val SearchRowsSaver = listSaver<List<SearchRow>, String>(
+    save = { rows -> rows.flatMap { listOf(it.scope.name, it.text) } },
+    restore = { flat ->
+        flat.chunked(2).map { (scope, text) ->
+            SearchRow(SearchScope.entries.firstOrNull { it.name == scope } ?: SearchScope.ALL, text)
+        }.ifEmpty { listOf(SearchRow()) }
+    },
+)
 
 /**
  * The Browse screen: reached by swiping DOWN from Now Playing. It renders full
@@ -120,8 +150,9 @@ fun BrowseScreen(
     nowPlayingViewModel: NowPlayingViewModel = viewModel(),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(BrowseTab.LIBRARY) }
-    var searchScope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchRows by rememberSaveable(stateSaver = SearchRowsSaver) {
+        mutableStateOf(listOf(SearchRow()))
+    }
     // Bumped when the already-active tab's icon is tapped, telling that tab's
     // content to reset to its root. Kept per-tab so switching tabs is untouched.
     var libraryReset by rememberSaveable { mutableStateOf(0) }
@@ -142,10 +173,8 @@ fun BrowseScreen(
         ) {
             when (selectedTab) {
                 BrowseTab.SEARCH -> SearchView(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    scope = searchScope,
-                    onScopeChange = { searchScope = it },
+                    rows = searchRows,
+                    onRowsChange = { searchRows = it },
                     modifier = Modifier.fillMaxSize(),
                 )
                 BrowseTab.LIBRARY -> LibraryContent(
@@ -186,9 +215,9 @@ fun BrowseScreen(
                 fun tint(tab: BrowseTab) = if (selectedTab == tab) selColor else unselColor
 
                 IconButton(onClick = {
-                    // Re-tap the active Search tab: clear the query back to root.
+                    // Re-tap the active Search tab: clear the form back to root.
                     if (selectedTab == BrowseTab.SEARCH) {
-                        searchQuery = ""
+                        searchRows = listOf(SearchRow())
                     } else {
                         selectedTab = BrowseTab.SEARCH
                     }
@@ -231,19 +260,17 @@ fun BrowseScreen(
 }
 
 /**
- * The Search view: the search bar (with the scope dropdown) at the top and a
- * blank results area below to be populated in Stage 4.
+ * The Search view: one search pill per row at the top, each with its own field
+ * dropdown. Rows are combined into one query (all must match). The first row
+ * also holds the add-row and source-filter buttons. Results are below.
  */
 @Composable
 private fun SearchView(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    scope: SearchScope,
-    onScopeChange: (SearchScope) -> Unit,
+    rows: List<SearchRow>,
+    onRowsChange: (List<SearchRow>) -> Unit,
     modifier: Modifier = Modifier,
     searchViewModel: SearchViewModel = viewModel(),
 ) {
-    var scopeMenuOpen by remember { mutableStateOf(false) }
     var schemeMenuOpen by remember { mutableStateOf(false) }
     val availableSchemes by searchViewModel.availableSchemes.collectAsStateWithLifecycle()
     val selectedSchemes by searchViewModel.selectedSchemes.collectAsStateWithLifecycle()
@@ -252,120 +279,84 @@ private fun SearchView(
     LaunchedEffect(Unit) { searchViewModel.loadSchemes() }
     val keyboard = LocalSoftwareKeyboardController.current
     fun submit() {
-        if (query.isNotBlank()) {
-            searchViewModel.search(scope.field, query)
+        if (rows.any { it.text.isNotBlank() }) {
+            searchViewModel.search(rows.map { it.scope.field to it.text })
             keyboard?.hide()
         }
     }
     Column(modifier = modifier) {
-        // Rounded, tinted search pill with the scope icon inside on the left
-        // and the text input inline.
-        Surface(
-            tonalElevation = 2.dp,
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box {
-                    IconButton(onClick = { scopeMenuOpen = true }) {
-                        Icon(
-                            imageVector = scope.icon,
-                            contentDescription = "Search scope: ${scope.label}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = scopeMenuOpen,
-                        onDismissRequest = { scopeMenuOpen = false },
-                    ) {
-                        SearchScope.entries.forEach { s ->
-                            val tint =
-                                if (s == scope) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface
-                            DropdownMenuItem(
-                                leadingIcon = {
-                                    Icon(s.icon, contentDescription = null, tint = tint)
-                                },
-                                text = { Text(s.label, color = tint) },
-                                onClick = {
-                                    onScopeChange(s)
-                                    scopeMenuOpen = false
-                                },
-                            )
+        rows.forEachIndexed { index, row ->
+            key(index) {
+                SearchRowPill(
+                    row = row,
+                    isFirst = index == 0,
+                    isLast = index == rows.lastIndex,
+                    onRowChange = { changed ->
+                        onRowsChange(rows.mapIndexed { i, r -> if (i == index) changed else r })
+                    },
+                    onSubmit = ::submit,
+                    trailing = {
+                        if (index == 0) {
+                            IconButton(onClick = { onRowsChange(rows + SearchRow()) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = "Add search row",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = {
+                                    searchViewModel.loadSchemes()
+                                    schemeMenuOpen = true
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.FilterList,
+                                        contentDescription = "Search sources",
+                                        tint = if (selectedSchemes != null) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = schemeMenuOpen,
+                                    onDismissRequest = { schemeMenuOpen = false },
+                                ) {
+                                    if (availableSchemes.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("No sources available") },
+                                            onClick = { schemeMenuOpen = false },
+                                            enabled = false,
+                                        )
+                                    }
+                                    availableSchemes.forEach { scheme ->
+                                        val checked = scheme in checkedSchemes
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Checkbox(checked = checked, onCheckedChange = null)
+                                            },
+                                            text = { Text(scheme) },
+                                            onClick = {
+                                                val next =
+                                                    if (checked) checkedSchemes - scheme else checkedSchemes + scheme
+                                                // Unticking everything would search nothing; keep at least one.
+                                                if (next.isNotEmpty()) searchViewModel.setSelectedSchemes(next)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = {
+                                onRowsChange(rows.filterIndexed { i, _ -> i != index })
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Remove search row",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 4.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "Search",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submit() }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Box {
-                    IconButton(onClick = {
-                        searchViewModel.loadSchemes()
-                        schemeMenuOpen = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.FilterList,
-                            contentDescription = "Search sources",
-                            tint = if (selectedSchemes != null) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = schemeMenuOpen,
-                        onDismissRequest = { schemeMenuOpen = false },
-                    ) {
-                        if (availableSchemes.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("No sources available") },
-                                onClick = { schemeMenuOpen = false },
-                                enabled = false,
-                            )
-                        }
-                        availableSchemes.forEach { scheme ->
-                            val checked = scheme in checkedSchemes
-                            DropdownMenuItem(
-                                leadingIcon = {
-                                    Checkbox(checked = checked, onCheckedChange = null)
-                                },
-                                text = { Text(scheme) },
-                                onClick = {
-                                    val next = if (checked) checkedSchemes - scheme else checkedSchemes + scheme
-                                    // Unticking everything would search nothing; keep at least one.
-                                    if (next.isNotEmpty()) searchViewModel.setSelectedSchemes(next)
-                                },
-                            )
-                        }
-                    }
-                }
+                    },
+                )
             }
         }
         // Results area.
@@ -373,6 +364,98 @@ private fun SearchView(
             viewModel = searchViewModel,
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/**
+ * One rounded search pill: the field dropdown on the left, the text input, and
+ * [trailing] buttons on the right. Rows sit 4.dp apart; the first and last keep
+ * 12.dp towards the screen edge and the results.
+ */
+@Composable
+private fun SearchRowPill(
+    row: SearchRow,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onRowChange: (SearchRow) -> Unit,
+    onSubmit: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    var scopeMenuOpen by remember { mutableStateOf(false) }
+    Surface(
+        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (isFirst) 12.dp else 0.dp,
+                bottom = if (isLast) 12.dp else 4.dp,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                IconButton(onClick = { scopeMenuOpen = true }) {
+                    Icon(
+                        imageVector = row.scope.icon,
+                        contentDescription = "Search scope: ${row.scope.label}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(
+                    expanded = scopeMenuOpen,
+                    onDismissRequest = { scopeMenuOpen = false },
+                ) {
+                    SearchScope.entries.forEach { s ->
+                        val tint =
+                            if (s == row.scope) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(s.icon, contentDescription = null, tint = tint)
+                            },
+                            text = { Text(s.label, color = tint) },
+                            onClick = {
+                                onRowChange(row.copy(scope = s))
+                                scopeMenuOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (row.text.isEmpty()) {
+                    Text(
+                        text = if (row.scope == SearchScope.ALL) "Search" else row.scope.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                BasicTextField(
+                    value = row.text,
+                    onValueChange = { onRowChange(row.copy(text = it)) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            trailing()
+        }
     }
 }
 

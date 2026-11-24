@@ -4,6 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -44,6 +51,11 @@ fun PlaylistsContent(
     val coverArt by viewModel.coverArt.collectAsStateWithLifecycle()
     val trackDetails by viewModel.trackDetails.collectAsStateWithLifecycle()
     val density by settingsViewModel.listDensity.collectAsStateWithLifecycle()
+    val availableSchemes by viewModel.availableSchemes.collectAsStateWithLifecycle()
+    val selectedSchemes by viewModel.selectedSchemes.collectAsStateWithLifecycle()
+    var schemeMenuOpen by remember { mutableStateOf(false) }
+    // null means every backend; the menu shows that as all boxes ticked.
+    val checkedSchemes = selectedSchemes ?: availableSchemes.toSet()
 
     // Re-tapping the active Playlists tab (resetSignal bumps) closes any opened
     // playlist, back to the list. The initial 0 is ignored.
@@ -67,7 +79,14 @@ fun PlaylistsContent(
     val items = if (opened != null) {
         uiState.openedItems.map { it.copy(type = "track") }
     } else {
-        uiState.playlists
+        // Saved schemes may belong to another server; keep only ones this server
+        // has, and show everything if none are left.
+        val chosen = selectedSchemes.orEmpty().intersect(availableSchemes.toSet())
+        if (chosen.isEmpty()) {
+            uiState.playlists
+        } else {
+            uiState.playlists.filter { it.uri.substringBefore(':') in chosen }
+        }
     }
     val hasItems = opened != null && uiState.openedItems.isNotEmpty()
     val config = BrowseConfig(
@@ -79,9 +98,51 @@ fun PlaylistsContent(
         emptyText = if (opened != null) "This playlist is empty." else "No playlists.",
         trackDetails = trackDetails,
         coverArt = coverArt,
-        title = opened?.let { it.name ?: "Playlist" },
+        title = opened?.let { it.name ?: "Playlist" } ?: "Playlists",
         canGoUp = opened != null,
         onUp = viewModel::closePlaylist,
+        alwaysShowHeader = true,
+        headerActions = {
+            // Source filter, only on the playlist list and only when the server
+            // reports which backends provide playlists.
+            if (opened == null && availableSchemes.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = {
+                        viewModel.loadSchemes()
+                        schemeMenuOpen = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.FilterList,
+                            contentDescription = "Playlist sources",
+                            tint = if (selectedSchemes != null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = schemeMenuOpen,
+                        onDismissRequest = { schemeMenuOpen = false },
+                    ) {
+                        availableSchemes.forEach { scheme ->
+                            val checked = scheme in checkedSchemes
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Checkbox(checked = checked, onCheckedChange = null)
+                                },
+                                text = { Text(scheme) },
+                                onClick = {
+                                    val next =
+                                        if (checked) checkedSchemes - scheme else checkedSchemes + scheme
+                                    // Unticking everything would show nothing; keep at least one.
+                                    if (next.isNotEmpty()) {
+                                        viewModel.setSelectedSchemes(next, availableSchemes.toSet())
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
         onRefresh = viewModel::refresh,
         onAppendAll = if (hasItems) viewModel::addAllToQueue else null,
         onReplaceAll = if (hasItems) viewModel::replaceQueueWithAll else null,
