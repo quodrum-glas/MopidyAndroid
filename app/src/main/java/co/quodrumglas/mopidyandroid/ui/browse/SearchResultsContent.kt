@@ -82,6 +82,8 @@ fun SearchResultsContent(
         title = uiState.drillInto,
         canGoUp = inDrill,
         onUp = viewModel::closeDrill,
+        // Nothing to repeat until a search has run.
+        onRefresh = if (uiState.hasSearched || inDrill) viewModel::refresh else null,
         onAppendAll = if (hasDrillTracks) viewModel::appendDrillTracks else null,
         onReplaceAll = if (hasDrillTracks) viewModel::replaceWithDrillTracks else null,
         onEnter = { ref ->

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -178,19 +180,28 @@ private fun BoxScope.BrowseBody(
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
         config.error != null -> {
-            Text(
-                text = config.error,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            // Scrollable so pull-to-refresh still works with nothing to list.
+            Box(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = config.error,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
         isEmpty -> {
-            Text(
-                text = config.emptyText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            Box(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = config.emptyText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         else -> {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {

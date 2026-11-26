@@ -31,6 +31,8 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
     /** Results from another server mean nothing here: back to an empty search. */
     override fun onServerChanged() {
         _uiState.value = SearchUiState()
+        lastQuery = null
+        drillUri = null
         _playlists.value = emptyList()
         _availableSchemes.value = emptyList()
         loadSchemes()
@@ -74,6 +76,10 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
     private val _playlists = MutableStateFlow<List<Ref>>(emptyList())
     val playlists: StateFlow<List<Ref>> = _playlists.asStateFlow()
 
+    /** The query and drill-down last run, so pull-to-refresh can repeat them. */
+    private var lastQuery: Map<String, List<String>>? = null
+    private var drillUri: String? = null
+
     /**
      * Run a search from the form's rows, given as (Mopidy field, text) pairs.
      * Blank texts are skipped and texts for the same field are combined.
@@ -83,6 +89,23 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
             .filter { it.second.isNotBlank() }
             .groupBy({ it.first }, { it.second.trim() })
         if (query.isEmpty()) return
+        lastQuery = query
+        drillUri = null
+        runSearch(query)
+    }
+
+    /** Pull-to-refresh: repeat the open drill-down, else the last search. */
+    fun refresh() {
+        val uri = drillUri
+        val name = _uiState.value.drillInto
+        val query = lastQuery
+        when {
+            uri != null && name != null -> drillInto(uri, name)
+            query != null -> runSearch(query)
+        }
+    }
+
+    private fun runSearch(query: Map<String, List<String>>) {
         _uiState.value = _uiState.value.copy(
             isLoading = true,
             errorText = null,
@@ -119,6 +142,7 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
 
     /** Drill into an album/artist result: browse its uri, shown over the results. */
     fun drillInto(uri: String, name: String) {
+        drillUri = uri
         _uiState.value = _uiState.value.copy(
             drillInto = name,
             drillItems = emptyList(),
@@ -140,6 +164,7 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
 
     /** Return from a drill-down back to the search results. */
     fun closeDrill() {
+        drillUri = null
         _uiState.value = _uiState.value.copy(drillInto = null, drillItems = emptyList())
     }
 
