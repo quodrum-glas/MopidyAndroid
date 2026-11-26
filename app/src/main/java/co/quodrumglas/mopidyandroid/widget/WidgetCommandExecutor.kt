@@ -22,11 +22,7 @@ object WidgetCommandExecutor {
             WidgetAction.NEXT -> repository.next()
             WidgetAction.STOP -> repository.stop()
             WidgetAction.PLAY_PAUSE -> when (snap.state) {
-                // A live stream has no meaningful pause (the buffer goes stale
-                // and resume restarts anyway), so halt it instead. Streams are
-                // the non-seekable tracks: durationMs == null.
-                PlaybackSnapshot.STATE_PLAYING ->
-                    if (snap.durationMs == null) repository.stop() else repository.pause()
+                PlaybackSnapshot.STATE_PLAYING -> repository.pause()
                 PlaybackSnapshot.STATE_PAUSED -> repository.resume()
                 else -> repository.play()
             }

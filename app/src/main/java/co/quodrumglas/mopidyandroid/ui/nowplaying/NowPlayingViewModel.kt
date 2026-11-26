@@ -367,11 +367,7 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             runCatching {
                 when (_uiState.value.playbackState) {
-                    // A live stream has no meaningful pause (buffer goes stale),
-                    // so halt it. Streams are non-seekable: durationMs <= 0.
-                    PlaybackState.PLAYING ->
-                        if (_uiState.value.durationMs > 0L) repository.pause()
-                        else repository.stop()
+                    PlaybackState.PLAYING -> repository.pause()
                     PlaybackState.PAUSED -> repository.resume()
                     PlaybackState.STOPPED -> repository.play()
                 }
