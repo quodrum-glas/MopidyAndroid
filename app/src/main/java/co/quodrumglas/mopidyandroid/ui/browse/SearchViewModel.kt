@@ -91,8 +91,17 @@ class SearchViewModel(application: Application) : BrowseViewModel(application) {
         if (query.isEmpty()) return
         lastQuery = query
         drillUri = null
+        // Toast what is being sent, so it is clear which fields ran.
+        _uiState.value = _uiState.value.copy(message = "Searching ${summarize(query)}")
         runSearch(query)
     }
+
+    /** "Artist: AC/DC · Album: Back in Black", used in the search toast. */
+    private fun summarize(query: Map<String, List<String>>): String =
+        query.entries.joinToString(" · ") { (field, values) ->
+            val label = SearchScope.entries.firstOrNull { it.field == field }?.label ?: field
+            "$label: ${values.joinToString(", ")}"
+        }
 
     /** Pull-to-refresh: repeat the open drill-down, else the last search. */
     fun refresh() {

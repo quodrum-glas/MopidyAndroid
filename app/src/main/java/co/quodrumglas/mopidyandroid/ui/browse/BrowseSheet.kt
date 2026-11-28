@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -278,9 +279,13 @@ private fun SearchView(
     val checkedSchemes = selectedSchemes ?: availableSchemes.toSet()
     LaunchedEffect(Unit) { searchViewModel.loadSchemes() }
     val keyboard = LocalSoftwareKeyboardController.current
-    fun submit() {
-        if (rows.any { it.text.isNotBlank() }) {
-            searchViewModel.search(rows.map { it.scope.field to it.text })
+    // Callbacks below can be remembered across compositions, so they read the
+    // rows through this holder instead of capturing a possibly stale list.
+    val currentRows by rememberUpdatedState(rows)
+    val submit: () -> Unit = {
+        val now = currentRows
+        if (now.any { it.text.isNotBlank() }) {
+            searchViewModel.search(now.map { it.scope.field to it.text })
             keyboard?.hide()
         }
     }
@@ -292,12 +297,12 @@ private fun SearchView(
                     isFirst = index == 0,
                     isLast = index == rows.lastIndex,
                     onRowChange = { changed ->
-                        onRowsChange(rows.mapIndexed { i, r -> if (i == index) changed else r })
+                        onRowsChange(currentRows.mapIndexed { i, r -> if (i == index) changed else r })
                     },
-                    onSubmit = ::submit,
+                    onSubmit = submit,
                     trailing = {
                         if (index == 0) {
-                            IconButton(onClick = { onRowsChange(rows + SearchRow()) }) {
+                            IconButton(onClick = { onRowsChange(currentRows + SearchRow()) }) {
                                 Icon(
                                     imageVector = Icons.Filled.Add,
                                     contentDescription = "Add search row",
@@ -346,7 +351,7 @@ private fun SearchView(
                             }
                         } else {
                             IconButton(onClick = {
-                                onRowsChange(rows.filterIndexed { i, _ -> i != index })
+                                onRowsChange(currentRows.filterIndexed { i, _ -> i != index })
                             }) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
@@ -450,7 +455,9 @@ private fun SearchRowPill(
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    // Any IME action submits: some keyboards send Done, Go or
+                    // Enter instead of Search.
+                    keyboardActions = KeyboardActions(onAny = { onSubmit() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
