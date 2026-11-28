@@ -10,7 +10,7 @@ import co.quodrumglas.mopidyandroid.data.model.Track
  *              regular track      live stream
  *   line 1     track name         ICY title
  *   line 2     artists            station name
- *   line 3     album              stream location (uri)
+ *   line 3     album              genre · bitrate (e.g. "Rock · 128 kbps")
  *
  * Any line can be blank; a stream without an ICY title simply has a blank first
  * line. The OS media card, the widget and the Browse bar have two lines: line 1,
@@ -39,7 +39,10 @@ fun Track?.nowPlayingLines(streamTitle: String?): NowPlayingLines {
         NowPlayingLines(
             first = streamTitle.orEmpty().trim(),
             second = name.orEmpty().trim(),
-            third = uri.trim(),
+            third = listOfNotNull(
+                genre?.trim()?.ifBlank { null },
+                bitrate?.takeIf { it > 0 }?.let { "$it kbps" },
+            ).joinToString(" · "),
             nothingPlaying = false,
         )
     } else {

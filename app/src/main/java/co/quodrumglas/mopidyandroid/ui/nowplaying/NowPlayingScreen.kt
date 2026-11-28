@@ -410,7 +410,7 @@ private fun TrackInfo(
 ) {
     val track = tlTrack?.track
     // Three lines from the shared rule (see NowPlayingTitle.kt): track/artists/
-    // album for a regular track, ICY title/station name/location for a stream.
+    // album for a regular track, ICY title/station name/genre and bitrate for a stream.
     val streaming = track.isStream
     val lines = track.nowPlayingLines(streamTitle)
     val headline = if (lines.nothingPlaying) stringResource(R.string.widget_nothing_playing) else lines.first
