@@ -4,6 +4,7 @@ import co.quodrumglas.mopidyandroid.data.settings.Server
 import co.quodrumglas.mopidyandroid.data.settings.ServerSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
@@ -24,11 +25,22 @@ import kotlinx.coroutines.launch
  * Mirrors mopidy-mobile's single `coverart` service.
  */
 class CoverArtCache(
-    private val repository: MopidyRepository,
-    settingsRepository: ServerSettingsRepository,
+    /** Batched get_images: uri -> best raw (possibly relative) image uri. */
+    private val fetchImages: suspend (List<String>) -> Map<String, String?>,
+    activeServer: Flow<Server?>,
+    serverEpoch: Flow<Int>,
     private val scope: CoroutineScope =
         CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate),
 ) {
+    constructor(
+        repository: MopidyRepository,
+        settingsRepository: ServerSettingsRepository,
+    ) : this(
+        fetchImages = repository::getImagesFor,
+        activeServer = settingsRepository.activeServer,
+        serverEpoch = repository.serverEpoch,
+    )
+
     private val _images = MutableStateFlow<Map<String, String?>>(emptyMap())
     /** uri -> resolved absolute image URL (null once fetched but no art exists). */
     val images: StateFlow<Map<String, String?>> = _images.asStateFlow()
@@ -37,11 +49,11 @@ class CoverArtCache(
 
     init {
         scope.launch {
-            settingsRepository.activeServer.collect { activeServer = it }
+            activeServer.collect { this@CoverArtCache.activeServer = it }
         }
         // Art cached for one server is wrong for another; start clean.
         scope.launch {
-            repository.serverEpoch.drop(1).collect { _images.value = emptyMap() }
+            serverEpoch.drop(1).collect { _images.value = emptyMap() }
         }
     }
 
@@ -55,8 +67,25 @@ class CoverArtCache(
         if (need.isEmpty()) return
         _images.value = _images.value + need.associateWith { null }
         scope.launch {
-            val raw = runCatching { repository.getImagesFor(need) }.getOrDefault(emptyMap())
+            val raw = runCatching { fetchImages(need) }.getOrDefault(emptyMap())
             _images.value = _images.value + need.associateWith { resolveImageUrl(raw[it]) }
+        }
+    }
+
+    /**
+     * Re-fetch art for [uri] even if it's already cached. Used when a stream's
+     * ICY title changes: the uri stays the same, but a backend may now report
+     * art for the new song. The cached value is kept while the call is in
+     * flight, and is only replaced by a non-null, different image, so a failed
+     * call or a backend with no per-song art never blanks the station image.
+     */
+    fun refresh(uri: String) {
+        scope.launch {
+            val raw = runCatching { fetchImages(listOf(uri)) }.getOrNull() ?: return@launch
+            val resolved = resolveImageUrl(raw[uri]) ?: return@launch
+            if (_images.value[uri] != resolved) {
+                _images.value = _images.value + (uri to resolved)
+            }
         }
     }
 

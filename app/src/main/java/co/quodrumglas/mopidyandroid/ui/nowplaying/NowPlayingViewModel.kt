@@ -147,8 +147,10 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
                         _uiState.value = _uiState.value.copy(volume = event.volume)
                     is PlaybackEvent.MuteChanged ->
                         _uiState.value = _uiState.value.copy(isMuted = event.mute)
-                    is PlaybackEvent.StreamTitleChanged ->
+                    is PlaybackEvent.StreamTitleChanged -> {
                         _uiState.value = _uiState.value.copy(streamTitle = event.title)
+                        refreshStreamCoverArt()
+                    }
                     is PlaybackEvent.Other -> { /* ignore */ }
                 }
             }
@@ -347,6 +349,27 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val raw = runCatching { repository.getImages(trackUri) }.getOrNull()
             _uiState.value = _uiState.value.copy(coverArtUrl = resolveImageUrl(raw))
+        }
+    }
+
+    /**
+     * Re-ask the server for the current stream's art after its ICY title
+     * changed. The uri is unchanged, so most backends return the same station
+     * image, but one with per-song art may now return something new. Only a
+     * non-null, different image replaces the current one, and only if the same
+     * track is still playing, so a failed call never blanks the cover.
+     */
+    private fun refreshStreamCoverArt() {
+        val track = _uiState.value.tlTrack?.track ?: return
+        val trackUri = track.uri
+        if (!track.isStream) return
+        viewModelScope.launch {
+            val raw = runCatching { repository.getImages(trackUri) }.getOrNull()
+            val resolved = resolveImageUrl(raw) ?: return@launch
+            val s = _uiState.value
+            if (s.tlTrack?.track?.uri == trackUri && s.coverArtUrl != resolved) {
+                _uiState.value = s.copy(coverArtUrl = resolved)
+            }
         }
     }
 
