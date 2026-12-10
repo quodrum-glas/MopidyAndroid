@@ -66,7 +66,7 @@ class QueueViewModel(application: Application) : AndroidViewModel(application) {
                     PlaybackEvent.TracklistChanged -> loadQueue()
                     is PlaybackEvent.TrackStarted ->
                         _uiState.value = _uiState.value.copy(currentTlid = event.tlTrack?.tlid)
-                    PlaybackEvent.TrackEnded ->
+                    is PlaybackEvent.TrackEnded ->
                         _uiState.value = _uiState.value.copy(currentTlid = null)
                     else -> Unit
                 }

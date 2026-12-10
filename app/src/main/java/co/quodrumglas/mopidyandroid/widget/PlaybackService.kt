@@ -211,15 +211,10 @@ class PlaybackService : LifecycleService() {
         // Any server event -> re-read the full snapshot. Coarse but correct;
         // the server is the source of truth and the calls are cheap on a LAN.
         repository.playbackEvents
-            .onEach { event ->
-                refreshSnapshot()
-                // A new ICY title on the same stream uri: ask the server for art
-                // again (bypassing the cache) in case the backend has per-song
-                // art. The images collector below patches it in if it changed.
-                if (event is PlaybackEvent.StreamTitleChanged) {
-                    currentTrackUri?.let { app.coverArtCache.refresh(it) }
-                }
-            }
+            // A new ICY title also re-fetches the stream's art: the cover cache
+            // does that itself (keyed to the track named by the events), and
+            // the images collector below patches the card if it changed.
+            .onEach { refreshSnapshot() }
             .launchIn(lifecycleScope)
         repository.connectionState
             .onEach { refreshSnapshot() }

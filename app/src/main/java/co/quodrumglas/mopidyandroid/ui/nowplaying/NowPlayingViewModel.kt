@@ -121,7 +121,7 @@ class NowPlayingViewModel(application: Application) : AndroidViewModel(applicati
                         )
                         startPositionTicker()
                     }
-                    PlaybackEvent.TrackEnded -> {
+                    is PlaybackEvent.TrackEnded -> {
                         stopPositionTicker()
                         _uiState.value = _uiState.value.copy(
                             playbackState = PlaybackState.STOPPED,

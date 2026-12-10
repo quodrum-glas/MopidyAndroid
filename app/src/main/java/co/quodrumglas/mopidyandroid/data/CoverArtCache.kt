@@ -1,5 +1,6 @@
 package co.quodrumglas.mopidyandroid.data
 
+import co.quodrumglas.mopidyandroid.data.model.PlaybackEvent
 import co.quodrumglas.mopidyandroid.data.settings.Server
 import co.quodrumglas.mopidyandroid.data.settings.ServerSettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -7,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -29,6 +31,8 @@ class CoverArtCache(
     private val fetchImages: suspend (List<String>) -> Map<String, String?>,
     activeServer: Flow<Server?>,
     serverEpoch: Flow<Int>,
+    /** Server-pushed playback events, to re-fetch the art of a track when it's left. */
+    playbackEvents: Flow<PlaybackEvent> = emptyFlow(),
     private val scope: CoroutineScope =
         CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate),
 ) {
@@ -39,6 +43,7 @@ class CoverArtCache(
         fetchImages = repository::getImagesFor,
         activeServer = settingsRepository.activeServer,
         serverEpoch = repository.serverEpoch,
+        playbackEvents = repository.playbackEvents,
     )
 
     private val _images = MutableStateFlow<Map<String, String?>>(emptyMap())
@@ -47,14 +52,69 @@ class CoverArtCache(
 
     private var activeServer: Server? = null
 
+    /**
+     * The art each uri had on its first fetch: for a stream, its default
+     * (station logo) rather than a per-song cover. A stream that is left goes
+     * back to this right away.
+     */
+    private val defaultImages = mutableMapOf<String, String>()
+
+    /** Number of the latest [refresh] per uri; only that one's answer is applied. */
+    private val latestRefresh = mutableMapOf<String, Int>()
+    private var refreshCounter = 0
+
+    /** The playing track's uri, in server event order (not "what's current now"). */
+    private var playingUri: String? = null
+
     init {
         scope.launch {
             activeServer.collect { this@CoverArtCache.activeServer = it }
         }
         // Art cached for one server is wrong for another; start clean.
         scope.launch {
-            serverEpoch.drop(1).collect { _images.value = emptyMap() }
+            serverEpoch.drop(1).collect {
+                _images.value = emptyMap()
+                defaultImages.clear()
+                latestRefresh.clear()
+                playingUri = null
+            }
         }
+        // Everything here keys on the track named by the events, in the order
+        // the server sent them. Asking "what's current now" instead goes wrong
+        // when the next track is confirmed quickly: by the time an answer comes
+        // back, the next track is current and the left one never gets its reset.
+        scope.launch {
+            playbackEvents.collect { event ->
+                when (event) {
+                    is PlaybackEvent.TrackStarted -> {
+                        val uri = event.tlTrack?.track?.uri
+                        // No ended event for the previous track: treat it as left.
+                        playingUri?.takeIf { it != uri }?.let(::leave)
+                        playingUri = uri
+                    }
+                    is PlaybackEvent.TrackEnded -> {
+                        (event.tlTrack?.track?.uri ?: playingUri)?.let(::leave)
+                        playingUri = null
+                    }
+                    // A new song on the stream: its art may have changed.
+                    is PlaybackEvent.StreamTitleChanged -> playingUri?.let(::refresh)
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    /**
+     * [uri] stopped playing. Its song cover is dropped right away, back to
+     * its default art (a stream resets to its station logo when it's left), so
+     * no answer from the server has to arrive in time. A re-fetch follows, and
+     * it outranks any answer still in flight from while the track played.
+     */
+    private fun leave(uri: String) {
+        defaultImages[uri]?.let { default ->
+            if (_images.value[uri] != default) _images.value = _images.value + (uri to default)
+        }
+        fetchLatest(uri, isDefault = true)
     }
 
     /**
@@ -68,7 +128,9 @@ class CoverArtCache(
         _images.value = _images.value + need.associateWith { null }
         scope.launch {
             val raw = runCatching { fetchImages(need) }.getOrDefault(emptyMap())
-            _images.value = _images.value + need.associateWith { resolveImageUrl(raw[it]) }
+            val resolved = need.associateWith { resolveImageUrl(raw[it]) }
+            resolved.forEach { (uri, url) -> if (url != null) defaultImages.putIfAbsent(uri, url) }
+            _images.value = _images.value + resolved
         }
     }
 
@@ -79,10 +141,19 @@ class CoverArtCache(
      * flight, and is only replaced by a non-null, different image, so a failed
      * call or a backend with no per-song art never blanks the station image.
      */
-    fun refresh(uri: String) {
+    fun refresh(uri: String) = fetchLatest(uri, isDefault = false)
+
+    /** [isDefault]: asked after the track was left, so the answer is its default art. */
+    private fun fetchLatest(uri: String, isDefault: Boolean) {
+        val request = ++refreshCounter
+        latestRefresh[uri] = request
         scope.launch {
             val raw = runCatching { fetchImages(listOf(uri)) }.getOrNull() ?: return@launch
+            // Applied to the uri it was asked for, and only if no newer request
+            // for that uri was made meanwhile (an older answer is out of date).
+            if (latestRefresh[uri] != request) return@launch
             val resolved = resolveImageUrl(raw[uri]) ?: return@launch
+            if (isDefault) defaultImages[uri] = resolved
             if (_images.value[uri] != resolved) {
                 _images.value = _images.value + (uri to resolved)
             }

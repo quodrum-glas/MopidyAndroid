@@ -29,8 +29,11 @@ sealed interface PlaybackEvent {
     /** Playback state changed (playing/paused/stopped). */
     data class StateChanged(val newState: PlaybackState) : PlaybackEvent
 
-    /** The current track ended. */
-    data object TrackEnded : PlaybackEvent
+    /**
+     * A track ended (finished, skipped or stopped). Carries the track that
+     * ended; always sent before the next [TrackStarted].
+     */
+    data class TrackEnded(val tlTrack: TlTrack?) : PlaybackEvent
 
     /**
      * The tracklist (play queue) changed: tracks added/removed/moved/cleared.
@@ -94,7 +97,12 @@ fun JsonObject.toPlaybackEvent(json: Json): PlaybackEvent? {
             }
             PlaybackEvent.StateChanged(state)
         }
-        "track_playback_ended" -> PlaybackEvent.TrackEnded
+        "track_playback_ended" -> {
+            val tl = this["tl_track"]?.let {
+                runCatching { json.decodeFromJsonElement(TlTrack.serializer(), it) }.getOrNull()
+            }
+            PlaybackEvent.TrackEnded(tl)
+        }
         "tracklist_changed" -> PlaybackEvent.TracklistChanged
         "options_changed" -> PlaybackEvent.OptionsChanged
         "seeked" -> {
