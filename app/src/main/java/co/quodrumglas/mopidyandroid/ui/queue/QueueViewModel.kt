@@ -63,7 +63,8 @@ class QueueViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.playbackEvents.collect { event ->
                 when (event) {
-                    PlaybackEvent.TracklistChanged -> loadQueue()
+                    PlaybackEvent.TracklistChanged ->
+                        if (dragging) reloadAfterDrag = true else loadQueue()
                     is PlaybackEvent.TrackStarted ->
                         _uiState.value = _uiState.value.copy(currentTlid = event.tlTrack?.tlid)
                     is PlaybackEvent.TrackEnded ->
@@ -89,6 +90,11 @@ class QueueViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { repository.getTlTracks() }
                 .onSuccess { tracks ->
+                    // Don't swap the list out from under a drag in progress.
+                    if (dragging) {
+                        reloadAfterDrag = true
+                        return@onSuccess
+                    }
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         tracks = tracks,
@@ -119,17 +125,41 @@ class QueueViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Reorder the queue: move the entry at [fromIndex] to [toIndex]. We reorder
-     * the local list immediately (so the drag feels instant) then issue the
-     * server move; `tracklist_changed` reloads to reconcile, and a failure
-     * reloads to undo the optimistic change.
-     */
-    fun moveTrack(fromIndex: Int, toIndex: Int) {
+    // Drag-to-reorder. While a drag is in progress the list is reordered only
+    // locally and server reloads are held back (they'd snap rows back mid-drag);
+    // the drop sends a single core.tracklist.move.
+    private var dragging = false
+    private var reloadAfterDrag = false
+
+    /** A drag has picked up a row. */
+    fun startDrag() {
+        dragging = true
+    }
+
+    /** Move the row [fromTlid] into the slot of [toTlid], locally only. */
+    fun moveTrackLocally(fromTlid: Int, toTlid: Int) {
         val list = _uiState.value.tracks
-        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
-        val reordered = list.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+        val from = list.indexOfFirst { it.tlid == fromTlid }
+        val to = list.indexOfFirst { it.tlid == toTlid }
+        if (from < 0 || to < 0 || from == to) return
+        val reordered = list.toMutableList().apply { add(to, removeAt(from)) }
         _uiState.value = _uiState.value.copy(tracks = reordered)
+    }
+
+    /**
+     * The drag of [tlid], picked up at [fromIndex], was dropped: send the one
+     * server move. `tracklist_changed` then reloads to reconcile, and a failure
+     * reloads to undo the local reorder.
+     */
+    fun commitDrag(tlid: Int, fromIndex: Int) {
+        dragging = false
+        val pendingReload = reloadAfterDrag
+        reloadAfterDrag = false
+        val toIndex = _uiState.value.tracks.indexOfFirst { it.tlid == tlid }
+        if (toIndex < 0 || toIndex == fromIndex) {
+            if (pendingReload) loadQueue()
+            return
+        }
         viewModelScope.launch {
             runCatching { repository.moveTrack(fromIndex, toIndex) }.onFailure { loadQueue() }
         }

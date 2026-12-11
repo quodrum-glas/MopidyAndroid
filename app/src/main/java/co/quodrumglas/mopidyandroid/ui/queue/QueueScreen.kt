@@ -3,7 +3,6 @@ package co.quodrumglas.mopidyandroid.ui.queue
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,18 +40,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +61,8 @@ import co.quodrumglas.mopidyandroid.ui.components.RevealAction
 import co.quodrumglas.mopidyandroid.ui.components.RevealController
 import co.quodrumglas.mopidyandroid.ui.components.RevealRow
 import co.quodrumglas.mopidyandroid.ui.components.rememberRevealController
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
  * The play-queue screen: a read-only list of the queued tracks with the
@@ -101,12 +98,16 @@ fun QueueScreen(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.loadPlaylists() }
 
-    // Long-press drag-to-reorder state. draggingTlid identifies the picked-up
-    // row; dragAccumY is the finger travel since the last swap. When it crosses
-    // one row's height we swap with the neighbour (optimistic move) and reset.
+    // Long-press drag-to-reorder (Reorderable library: animated moves and
+    // auto-scroll at the list edges). Moves are local while dragging; the drop
+    // commits one server move from dragFromIndex to wherever the row ended up.
     var draggingTlid by remember { mutableStateOf<Int?>(null) }
-    var dragAccumY by remember { mutableFloatStateOf(0f) }
-    var rowHeightPx by remember { mutableFloatStateOf(1f) }
+    var dragFromIndex by remember { mutableIntStateOf(-1) }
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val fromTlid = from.key as? Int ?: return@rememberReorderableLazyListState
+        val toTlid = to.key as? Int ?: return@rememberReorderableLazyListState
+        viewModel.moveTrackLocally(fromTlid, toTlid)
+    }
 
     // Surface one-shot messages (save/clear results) as a toast, then consume.
     val context = LocalContext.current
@@ -117,13 +118,19 @@ fun QueueScreen(
         }
     }
 
-    // Auto-scroll the currently playing track into view. We only do this when
-    // the current track changes (not on every recomposition) so we don't fight
-    // the user's own scrolling while they browse the queue.
+    // Auto-scroll the currently playing track into view, once per current
+    // track. tracks is a key only so we can scroll once the list has loaded;
+    // scrolledToTlid stops later list changes (a drag-reorder's optimistic
+    // moves, the server's tracklist_changed) from yanking the list back.
+    var scrolledToTlid by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(uiState.currentTlid, uiState.tracks) {
         val tlid = uiState.currentTlid ?: return@LaunchedEffect
+        if (tlid == scrolledToTlid || draggingTlid != null) return@LaunchedEffect
         val index = uiState.tracks.indexOfFirst { it.tlid == tlid }
-        if (index >= 0) listState.scrollToItem(index)
+        if (index >= 0) {
+            listState.scrollToItem(index)
+            scrolledToTlid = tlid
+        }
     }
 
     // Batch cover-art for visible rows in one get_images call per window
@@ -219,44 +226,31 @@ fun QueueScreen(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(uiState.tracks, key = { _, it -> it.tlid }) { _, tlTrack ->
-                        QueueRow(
-                            tlTrack = tlTrack,
-                            isCurrent = tlTrack.tlid == uiState.currentTlid,
-                            coverArtUrl = coverArt[tlTrack.track.uri],
-                            controller = revealController,
-                            isDragging = draggingTlid == tlTrack.tlid,
-                            dragOffsetY = if (draggingTlid == tlTrack.tlid) dragAccumY else 0f,
-                            onRowHeight = { rowHeightPx = it },
-                            onDragStart = {
-                                draggingTlid = tlTrack.tlid
-                                dragAccumY = 0f
-                            },
-                            onDrag = { delta ->
-                                dragAccumY += delta
-                                // When accumulated travel exceeds one row, swap
-                                // with the neighbour in that direction.
-                                val from = uiState.tracks.indexOfFirst { it.tlid == draggingTlid }
-                                if (from >= 0) {
-                                    if (dragAccumY > rowHeightPx && from < uiState.tracks.lastIndex) {
-                                        viewModel.moveTrack(from, from + 1)
-                                        dragAccumY -= rowHeightPx
-                                    } else if (dragAccumY < -rowHeightPx && from > 0) {
-                                        viewModel.moveTrack(from, from - 1)
-                                        dragAccumY += rowHeightPx
-                                    }
-                                }
-                            },
-                            onDragEnd = {
-                                draggingTlid = null
-                                dragAccumY = 0f
-                            },
-                            onPlay = { viewModel.playTrack(tlTrack.tlid) },
-                            onRemove = { viewModel.removeTrack(tlTrack.tlid) },
-                            onAddToPlaylist = { addToPlaylistFor = tlTrack },
-                            onInfo = { infoTrack = tlTrack },
-                            vertical = density.trackVertical,
-                        )
+                    itemsIndexed(uiState.tracks, key = { _, it -> it.tlid }) { index, tlTrack ->
+                        ReorderableItem(reorderState, key = tlTrack.tlid) {
+                            QueueRow(
+                                tlTrack = tlTrack,
+                                isCurrent = tlTrack.tlid == uiState.currentTlid,
+                                coverArtUrl = coverArt[tlTrack.track.uri],
+                                controller = revealController,
+                                modifier = Modifier.longPressDraggableHandle(
+                                    onDragStarted = {
+                                        draggingTlid = tlTrack.tlid
+                                        dragFromIndex = index
+                                        viewModel.startDrag()
+                                    },
+                                    onDragStopped = {
+                                        viewModel.commitDrag(tlTrack.tlid, dragFromIndex)
+                                        draggingTlid = null
+                                    },
+                                ),
+                                onPlay = { viewModel.playTrack(tlTrack.tlid) },
+                                onRemove = { viewModel.removeTrack(tlTrack.tlid) },
+                                onAddToPlaylist = { addToPlaylistFor = tlTrack },
+                                onInfo = { infoTrack = tlTrack },
+                                vertical = density.trackVertical,
+                            )
+                        }
                     }
                 }
             }
@@ -346,12 +340,6 @@ private fun QueueRow(
     isCurrent: Boolean,
     coverArtUrl: String?,
     controller: RevealController,
-    isDragging: Boolean,
-    dragOffsetY: Float,
-    onRowHeight: (Float) -> Unit,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -359,30 +347,13 @@ private fun QueueRow(
     vertical: Int = 6,
     modifier: Modifier = Modifier,
 ) {
-    // While this row is being dragged, lift it visually (offset + raise above
-    // siblings). A long-press anywhere on the row picks it up; vertical drags
-    // then reorder. The long-press requirement keeps this from fighting the
-    // horizontal swipe-reveal or the list scroll.
-    val rowModifier = modifier
-        .onSizeChanged { onRowHeight(it.height.toFloat()) }
-        .zIndex(if (isDragging) 1f else 0f)
-        .graphicsLayer { translationY = if (isDragging) dragOffsetY else 0f }
-        .pointerInput(tlTrack.tlid) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { onDragStart() },
-                onDragEnd = { onDragEnd() },
-                onDragCancel = { onDragEnd() },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    onDrag(dragAmount.y)
-                },
-            )
-        }
-
+    // [modifier] carries the long-press drag handle, so a long-press anywhere
+    // on the row picks it up; the long-press requirement keeps it from
+    // fighting the horizontal swipe-reveal or the list scroll.
     RevealRow(
         rowKey = tlTrack.tlid,
         controller = controller,
-        modifier = rowModifier,
+        modifier = modifier,
         onClick = onPlay,
         leftActions = listOf(
             RevealAction(

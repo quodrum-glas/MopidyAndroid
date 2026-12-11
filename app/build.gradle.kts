@@ -93,6 +93,7 @@ dependencies {
     // and the MediaStyle notification powering the Live widget.
     implementation(libs.androidx.media)
     implementation(libs.androidx.lifecycle.service)
+    implementation(libs.reorderable)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
